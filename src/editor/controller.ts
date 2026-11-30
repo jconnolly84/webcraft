@@ -1,0 +1,382 @@
+// Connects the GrapesJS Design canvas to the site files.
+// Code is the source of truth: Design view only edits the page's body content and
+// writes style changes into the real stylesheet (see lib/cssPatch.ts).
+
+import grapesjs, { type Editor, type Component } from 'grapesjs';
+import blocksBasic from 'grapesjs-blocks-basic';
+import presetWebpage from 'grapesjs-preset-webpage';
+import { site } from '../lib/site';
+import { splitPage, joinPage, readHead, formatBodyHtml, addStylesheetLink, type PageParts } from '../lib/page';
+import { applyRuleChanges, normMedia, normSelector, selectorsIn, simpleRules, type RuleChange, type StyleMap } from '../lib/cssPatch';
+import { dirname, relativePath, resolveRef, isImage, basename } from '../lib/paths';
+import { registerBlocks } from './blocks';
+
+export type DeviceId = 'desktop' | 'tablet' | 'mobile';
+
+interface Snap { selector: string; media: string; style: StyleMap }
+
+export const SITE_BASE = new URL('./site/', window.location.href).href;
+
+export interface StyleTarget { selector: string; label: string; note: string }
+
+type Listener = () => void;
+
+class EditorController {
+  editor: Editor | null = null;
+  pagePath: string | null = null;
+  cssPath: string | null = null;
+  device: DeviceId = 'desktop';
+  swReady = false;
+  /** Set by the UI: called when a picture needs choosing (new image, or double-click on one). */
+  onPickImage: ((cmp: Component, isNew: boolean) => void) | null = null;
+  onNotice: ((msg: string) => void) | null = null;
+
+  private parts: PageParts = { before: '', body: '', scripts: [], after: '' };
+  private baselineHtml = '';
+  private snap = new Map<string, Snap>();
+  private syncing = 0;
+  private designTimer: number | undefined;
+  private codeTimer: number | undefined;
+  private listeners = new Set<Listener>();
+  private blobUrls: string[] = [];
+
+  subscribe(fn: Listener) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
+  emit() { this.listeners.forEach(fn => fn()); }
+
+  get selected(): Component | undefined { return this.editor?.getSelected(); }
+
+  init(container: HTMLElement, mounts: { styles: HTMLElement; layers: HTMLElement; traits: HTMLElement; selectors: HTMLElement }) {
+    if (this.editor) return this.editor;
+    const editor = grapesjs.init({
+      container,
+      height: '100%',
+      width: 'auto',
+      fromElement: false,
+      storageManager: false,
+      avoidInlineStyle: true,
+      protectedCss: '',
+      panels: { defaults: [] },
+      selectorManager: { componentFirst: false, appendTo: mounts.selectors },
+      styleManager: { appendTo: mounts.styles },
+      layerManager: { appendTo: mounts.layers },
+      traitManager: { appendTo: mounts.traits },
+      blockManager: { appendTo: undefined },
+      assetManager: { upload: false },
+      deviceManager: {
+        devices: [
+          { id: 'desktop', name: 'Computer', width: '' },
+          { id: 'tablet', name: 'Tablet', width: '768px', widthMedia: '768px' },
+          { id: 'mobile', name: 'Phone', width: '375px', widthMedia: '480px' },
+        ],
+      },
+      canvas: { notTextable: [] },
+      undoManager: { trackSelection: false },
+      richTextEditor: { actions: ['bold', 'italic', 'underline', 'link'] },
+    } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+    this.editor = editor;
+    try { blocksBasic(editor, { flexGrid: true, category: 'More parts' } as any); } catch (e) { console.warn('basic blocks', e); }
+    try { presetWebpage(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] } as any); } catch (e) { console.warn('preset', e); }
+    registerBlocks(editor);
+
+    // Our own picture chooser instead of the built-in asset manager.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (editor.Assets as any).open = (opts: any = {}) => {
+      const target = opts.target || editor.getSelected();
+      if (target && this.onPickImage) this.onPickImage(target, false);
+    };
+
+    const schedule = () => this.scheduleDesignSync();
+    editor.on('update', schedule);
+    editor.on('component:update component:add component:remove component:styleUpdate style:property:update canvas:drop', schedule);
+    editor.on('component:toggled component:selected component:deselected', () => this.emit());
+    editor.on('block:drag:stop', (cmp: Component | undefined, block: any) => this.afterBlockDrop(cmp, block)); // eslint-disable-line @typescript-eslint/no-explicit-any
+    editor.on('component:add', (cmp: Component) => { if (!this.swReady) this.fallbackMedia(); if (cmp.get('type') === 'image' && cmp.get('activate')) cmp.set('activate', false); });
+    editor.on('load', () => { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); });
+    return editor;
+  }
+
+  // ---------- loading a page ----------
+
+  private prepareFrame() {
+    const doc = this.editor?.Canvas.getDocument();
+    if (!doc || !this.pagePath) return;
+    doc.querySelectorAll('[data-wc]').forEach(el => el.remove());
+    const base = doc.createElement('base');
+    base.setAttribute('data-wc', '');
+    base.href = SITE_BASE + (dirname(this.pagePath) ? dirname(this.pagePath).split('/').map(encodeURIComponent).join('/') + '/' : '');
+    doc.head.prepend(base);
+    const html = site.readText(this.pagePath) || '';
+    const head = readHead(this.pagePath, html);
+    const stamp = Date.now();
+    for (const css of head.stylesheets.slice(1)) {
+      const l = doc.createElement('link');
+      l.rel = 'stylesheet';
+      l.setAttribute('data-wc', '');
+      l.href = SITE_BASE + css.split('/').map(encodeURIComponent).join('/') + '?v=' + stamp;
+      doc.head.appendChild(l);
+    }
+    for (const href of head.externalStyles) {
+      const l = doc.createElement('link');
+      l.rel = 'stylesheet';
+      l.setAttribute('data-wc', '');
+      l.href = href;
+      doc.head.appendChild(l);
+    }
+    for (const text of head.inlineStyles) {
+      const s = doc.createElement('style');
+      s.setAttribute('data-wc', '');
+      s.textContent = text;
+      doc.head.appendChild(s);
+    }
+  }
+
+  /** Load (or reload from code) a page into Design view. */
+  loadPage(path: string) {
+    this.pagePath = path;
+    const editor = this.editor;
+    const html = site.readText(path) ?? '';
+    this.parts = splitPage(html);
+    const head = readHead(path, html);
+    this.cssPath = head.stylesheets.find(p => site.has(p)) ?? null;
+    if (!editor || !editor.Canvas.getDocument()) { this.emit(); return; }
+    this.syncing++;
+    try {
+      this.prepareFrame();
+      editor.select(undefined as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+      editor.setStyle(this.cssPath ? site.readText(this.cssPath) || '' : '');
+      editor.setComponents(this.parts.body);
+      editor.UndoManager.clear();
+    } finally {
+      window.setTimeout(() => {
+        this.baselineHtml = this.currentBodyHtml();
+        this.snap = this.snapshot();
+        this.syncing--;
+        if (!this.swReady) this.fallbackMedia();
+      }, 0);
+    }
+    this.emit();
+  }
+
+  private currentBodyHtml(): string {
+    const html = this.editor?.getHtml() || '';
+    return html.replace(/^\s*<body[^>]*>/i, '').replace(/<\/body>\s*$/i, '');
+  }
+
+  // ---------- Design -> Code ----------
+
+  private scheduleDesignSync() {
+    if (this.syncing) return;
+    window.clearTimeout(this.designTimer);
+    this.designTimer = window.setTimeout(() => this.designToCode(), 250);
+  }
+
+  /** Write Design view changes into the page file and stylesheet. Safe to call any time. */
+  designToCode() {
+    window.clearTimeout(this.designTimer);
+    if (this.syncing || !this.editor || !this.pagePath) return;
+    const page = this.pagePath;
+    const html = this.currentBodyHtml();
+    if (html !== this.baselineHtml) {
+      this.baselineHtml = html;
+      const current = site.readText(page) ?? '';
+      this.parts = splitPage(current);
+      site.write(page, joinPage(this.parts, formatBodyHtml(html)));
+    }
+    const next = this.snapshot();
+    const changes: RuleChange[] = [];
+    for (const key of new Set([...this.snap.keys(), ...next.keys()])) {
+      const a = this.snap.get(key), b = next.get(key);
+      if (JSON.stringify(a?.style) === JSON.stringify(b?.style)) continue;
+      const ref = b || a!;
+      changes.push({ selector: ref.selector, media: ref.media, before: a ? a.style : null, after: b ? b.style : null });
+    }
+    this.snap = next;
+    if (changes.length) {
+      const cssPath = this.ensureStylesheet();
+      site.write(cssPath, applyRuleChanges(site.readText(cssPath) || '', changes));
+    }
+    this.emit();
+  }
+
+  /** The page's stylesheet; creates css/style.css and links it if the page has none. */
+  private ensureStylesheet(): string {
+    if (this.cssPath) return this.cssPath;
+    const page = this.pagePath!;
+    let path = 'css/style.css';
+    if (!site.has(path)) site.write(path, '/* Styles for the whole site. */\n');
+    const html = site.readText(page) || '';
+    site.write(page, addStylesheetLink(html, relativePath(page, path)));
+    this.parts = splitPage(site.readText(page) || '');
+    this.cssPath = path;
+    this.onNotice?.(`WebCraft made a stylesheet for your styles: ${path}`);
+    return path;
+  }
+
+  private snapshot(): Map<string, Snap> {
+    const map = new Map<string, Snap>();
+    const editor = this.editor;
+    if (!editor) return map;
+    editor.Css.getRules().forEach((rule) => {
+      const at = rule.get('atRuleType') || '';
+      if ((at && at !== 'media') || rule.get('singleAtRule')) return;
+      const selector = rule.selectorsToString();
+      if (!selector) return;
+      const media = at === 'media' ? rule.get('mediaText') || '' : '';
+      const style: StyleMap = {};
+      const raw = rule.getStyle() as Record<string, unknown>;
+      for (const k of Object.keys(raw).sort()) if (!k.startsWith('__') && raw[k] !== undefined && raw[k] !== '') style[k] = String(raw[k]);
+      map.set(normMedia(media) + '|' + normSelector(selector), { selector, media, style });
+    });
+    return map;
+  }
+
+  // ---------- Code -> Design ----------
+
+  /** Call when a file was edited in Code view. Design view catches up after a short pause. */
+  codeEdited(path: string) {
+    if (path !== this.pagePath && path !== this.cssPath && !path.endsWith('.css')) return;
+    window.clearTimeout(this.codeTimer);
+    this.codeTimer = window.setTimeout(() => this.codeToDesign(), 600);
+  }
+
+  codeToDesign() {
+    window.clearTimeout(this.codeTimer);
+    if (this.pagePath) this.loadPage(this.pagePath);
+  }
+
+  // ---------- blocks ----------
+
+  private afterBlockDrop(cmp: Component | undefined, block: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const css: string | undefined = block?.get?.('wcCss');
+    if (css && this.editor) {
+      const existing = this.cssPath ? selectorsIn(site.readText(this.cssPath) || '') : new Set<string>();
+      for (const { selector, style } of simpleRules(css)) {
+        if (existing.has('|' + normSelector(selector))) continue;
+        if (this.editor.Css.getRule(selector)) continue;
+        this.editor.Css.setRule(selector, style);
+      }
+    }
+    if (cmp && (cmp.get('type') === 'image' || block?.get?.('id') === 'wc-image')) {
+      const img = cmp.get('type') === 'image' ? cmp : cmp.find('img')[0];
+      if (img && this.onPickImage) this.onPickImage(img, true);
+    }
+    this.scheduleDesignSync();
+  }
+
+  // ---------- devices, undo ----------
+
+  setDevice(id: DeviceId) {
+    this.device = id;
+    this.editor?.setDevice(id);
+    this.emit();
+  }
+
+  mediaForDevice(): string {
+    if (this.device === 'tablet') return '(max-width: 768px)';
+    if (this.device === 'mobile') return '(max-width: 480px)';
+    return '';
+  }
+
+  undo() { this.editor?.UndoManager.undo(); this.scheduleDesignSync(); }
+  redo() { this.editor?.UndoManager.redo(); this.scheduleDesignSync(); }
+
+  // ---------- simple Style panel helpers ----------
+
+  styleTargets(cmp: Component): StyleTarget[] {
+    const out: StyleTarget[] = [];
+    const tag = (cmp.get('tagName') || 'div').toLowerCase();
+    const classes = cmp.getClasses() as string[];
+    for (const c of classes) out.push({ selector: '.' + c, label: `Class “${c}”`, note: `Changes every part with the class “${c}”, on every page that uses this stylesheet.` });
+    const friendly: Record<string, string> = { h1: 'main headings', h2: 'headings (h2)', h3: 'headings (h3)', p: 'paragraphs', a: 'links', img: 'pictures', button: 'buttons', nav: 'navigation bars', footer: 'footers', body: 'the whole page' };
+    if (tag !== 'div' && tag !== 'span') out.push({ selector: tag, label: `All ${friendly[tag] || '<' + tag + '>'}`, note: `Changes every <${tag}> on every page that uses this stylesheet.` });
+    out.push({ selector: '__new__', label: 'Only this one', note: 'Gives this part its own class name, so only it changes.' });
+    return out;
+  }
+
+  /** Resolve the special "only this one" target into a real class. */
+  resolveTarget(cmp: Component, selector: string): string {
+    if (selector !== '__new__') return selector;
+    const tag = (cmp.get('tagName') || 'box').toLowerCase();
+    const base = ({ h1: 'heading', h2: 'heading', h3: 'heading', p: 'text', img: 'picture', a: 'link', div: 'box', section: 'section', nav: 'nav', button: 'button' } as Record<string, string>)[tag] || tag;
+    const used = new Set<string>();
+    this.editor!.Css.getRules().forEach(r => { const s = r.selectorsToString(); (s.match(/\.[-_a-zA-Z0-9]+/g) || []).forEach(c => used.add(c.slice(1))); });
+    this.editor!.getWrapper()!.find('[class]').forEach(c => (c.getClasses() as string[]).forEach(x => used.add(x)));
+    let n = 1;
+    while (used.has(`${base}-${n}`)) n++;
+    const cls = `${base}-${n}`;
+    cmp.addClass(cls);
+    return '.' + cls;
+  }
+
+  getStyle(selector: string): StyleMap {
+    if (!this.editor || selector === '__new__') return {};
+    const media = this.mediaForDevice();
+    const rule = media ? this.editor.Css.getRule(selector, { atRuleType: 'media', atRuleParams: media }) : this.editor.Css.getRule(selector);
+    const base = this.editor.Css.getRule(selector);
+    const merged: StyleMap = { ...((base?.getStyle() as StyleMap) || {}), ...(media ? ((rule?.getStyle() as StyleMap) || {}) : {}) };
+    return merged;
+  }
+
+  setStyle(selector: string, prop: string, value: string) {
+    if (!this.editor) return;
+    const media = this.mediaForDevice();
+    const opts = media ? { atRuleType: 'media', atRuleParams: media } : {};
+    const rule = this.editor.Css.getRule(selector, opts);
+    const style: StyleMap = { ...((rule?.getStyle() as StyleMap) || {}) };
+    if (value === '') delete style[prop]; else style[prop] = value;
+    this.editor.Css.setRule(selector, style, opts);
+    this.designToCode();
+  }
+
+  // ---------- pictures ----------
+
+  /** Path for <img src> from the current page. */
+  srcFor(path: string) { return this.pagePath ? relativePath(this.pagePath, path) : path; }
+
+  setImage(cmp: Component, sitePath: string, alt: string) {
+    cmp.addAttributes({ alt });
+    cmp.set('src', this.srcFor(sitePath));
+    if (!this.swReady) this.fallbackMedia();
+    this.designToCode();
+  }
+
+  /** When the service worker can't run (rare), show pictures with temporary blob URLs. Saved code keeps the real paths. */
+  fallbackMedia() {
+    const doc = this.editor?.Canvas.getDocument();
+    if (!doc || !this.pagePath) return;
+    doc.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src') || '';
+      const p = resolveRef(this.pagePath!, src);
+      if (!p || !isImage(p)) return;
+      const data = site.read(p);
+      if (data === undefined) return;
+      const blob = typeof data === 'string' ? new Blob([data], { type: p.endsWith('.svg') ? 'image/svg+xml' : 'text/plain' }) : data;
+      const url = URL.createObjectURL(blob);
+      this.blobUrls.push(url);
+      img.src = url;
+    });
+  }
+
+  /** Find a component on the current page for the checker's "click to jump". */
+  findAndSelect(attr: 'src' | 'href' | undefined, value: string | undefined, index?: number): boolean {
+    const editor = this.editor;
+    if (!editor) return false;
+    let found: Component | undefined;
+    if (attr && value !== undefined) {
+      const all = editor.getWrapper()!.find(attr === 'src' ? 'img, source, video, audio, script' : 'a, link');
+      found = all.find(c => (c.getAttributes()[attr] ?? c.get(attr)) === value);
+    }
+    if (!found && index !== undefined) found = editor.getWrapper()!.find('img')[index];
+    if (!found) return false;
+    editor.select(found);
+    found.getEl()?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return true;
+  }
+
+  pageLinkOptions(): { label: string; href: string }[] {
+    if (!this.pagePath) return [];
+    return site.pages().map(p => ({ label: basename(p), href: relativePath(this.pagePath!, p) }));
+  }
+}
+
+export const ctl = new EditorController();

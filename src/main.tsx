@@ -1,3 +1,6 @@
 import { createRoot } from 'react-dom/client';
+import 'grapesjs/dist/css/grapes.min.css';
+import './styles.css';
+import App from './App';
 
-createRoot(document.getElementById('root')!).render(<h1>WebCraft is on its way.</h1>);
+createRoot(document.getElementById('root')!).render(<App />);
