@@ -43,6 +43,13 @@ class EditorController {
   onPickMedia: ((cmp: Component, isNew: boolean) => void) | null = null;
   /** True while Design view is on screen (keyboard copy/paste only works then). */
   designVisible = true;
+  /** Goes up by one each time a page is (re)loaded into Design view (which clears GrapesJS's undo list). */
+  loadCount = 0;
+  /** Set by the UI: open a page (used when Undo/Redo of a paste happens on another page). */
+  onOpenPage: ((path: string) => void) | null = null;
+  /** Set by editor/pasteHistory.ts: Undo/Redo of pastes made before the page was reloaded or switched. */
+  fileUndo: (() => boolean) | null = null;
+  fileRedo: (() => boolean) | null = null;
 
   private parts: PageParts = { before: '', body: '', scripts: [], after: '' };
   private baselineHtml = '';
@@ -193,6 +200,7 @@ class EditorController {
       editor.setStyle(this.cssPath ? site.readText(this.cssPath) || '' : '');
       editor.setComponents(this.parts.body);
       editor.UndoManager.clear();
+      this.loadCount++;
     } finally {
       window.setTimeout(() => {
         this.baselineHtml = this.currentBodyHtml();
@@ -370,8 +378,26 @@ class EditorController {
     return '';
   }
 
-  undo() { this.editor?.UndoManager.undo(); this.scheduleDesignSync(); }
-  redo() { this.editor?.UndoManager.redo(); this.scheduleDesignSync(); }
+  /** Undo: changes made in Design view since this page was opened first, then pastes made
+   *  earlier (even on another page, see editor/pasteHistory.ts). */
+  undo() {
+    const um = this.editor?.UndoManager;
+    if (um?.hasUndo()) { um.undo(); this.scheduleDesignSync(); return; }
+    if (!this.fileUndo?.()) this.onNotice?.('Nothing to undo.');
+  }
+  redo() {
+    const um = this.editor?.UndoManager;
+    if (um?.hasRedo()) { um.redo(); this.scheduleDesignSync(); return; }
+    if (!this.fileRedo?.()) this.onNotice?.('Nothing to redo.');
+  }
+
+  /** The page file as Design view would write it now (body formatted the same way as designToCode). */
+  pageTextNow(): string | undefined {
+    if (!this.pagePath) return undefined;
+    const current = site.readText(this.pagePath);
+    if (current === undefined) return undefined;
+    return joinPage(splitPage(current), formatBodyHtml(this.currentBodyHtml()));
+  }
 
   // ---------- simple Style panel helpers ----------
 

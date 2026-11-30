@@ -250,6 +250,20 @@ class Site {
     this.emit();
   }
 
+  /** Remove a file WebCraft added that has never been saved into the real folder (used by Undo).
+   *  Returns false (and keeps the file) if it is already on disk. */
+  removeUnsaved(path: string): boolean {
+    const e = this.files.get(path);
+    if (!e) return true;
+    if (this.mode === 'folder' && e.diskModified !== undefined) return false;
+    this.files.delete(path);
+    this.pending.delete(path);
+    this.pendingDeletes.add(path);
+    this.scheduleFlush();
+    this.emit();
+    return true;
+  }
+
   private queue(path: string) {
     this.pending.add(path);
     this.pendingDeletes.delete(path);

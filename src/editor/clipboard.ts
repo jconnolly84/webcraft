@@ -16,6 +16,7 @@ import { readHead } from '../lib/page';
 import { allRules, normMedia, normSelector, type StyleMap } from '../lib/cssPatch';
 import { relativePath, resolveRef } from '../lib/paths';
 import { ctl } from './controller';
+import { beginPaste, installPasteHistory } from './pasteHistory';
 
 export interface ClipRule { selector: string; media: string; style: StyleMap }
 export interface Clip {
@@ -51,9 +52,10 @@ function fragment(html: string): DocumentFragment {
   return t.content;
 }
 function fragHtml(f: DocumentFragment): string {
-  const d = document.createElement('div');
-  d.appendChild(f.cloneNode(true));
-  return d.innerHTML;
+  // A <template> is inert: unlike a <div>, pictures inside it are not loaded by the browser.
+  const t = document.createElement('template');
+  t.content.appendChild(f.cloneNode(true));
+  return t.innerHTML;
 }
 
 function splitRef(ref: string): [string, string] {
@@ -186,11 +188,13 @@ function uniqueId(base: string, used: Set<string>): string {
 }
 
 /** Paste a clip after the selected part (or at the end of the page). Returns a message. */
-function pasteClip(clip: Clip): string {
+function pasteClip(clip: Clip, verb: 'Paste' | 'Duplicate' = 'Paste'): string {
   const editor = ctl.editor;
   const page = ctl.pagePath;
   if (!editor || !page) return 'Open a page first.';
   ctl.designToCode();
+  const rec = beginPaste(verb, Object.keys(clip.files || {}));
+  const ruleRecs: { selector: string; opts: Record<string, string>; before: StyleMap | null; after: StyleMap }[] = [];
   const frag = fragment(clip.html);
 
   // 1. Ids: rename any that are already used on this page.
@@ -223,6 +227,7 @@ function pasteClip(clip: Clip): string {
   // 3. Files the part uses that this site doesn't have (pasting into another site).
   const addedFiles: string[] = [];
   for (const [p, data] of Object.entries(clip.files || {})) if (!site.has(p)) { site.write(p, data); addedFiles.push(p); }
+  if (addedFiles.length) void site.flush(); // so the Design canvas can show them straight away
 
   // 4. CSS rules: add the ones this page's stylesheets don't have yet.
   const sheets = readHead(page, site.readText(page) || '').stylesheets.filter(p => site.has(p));
@@ -237,15 +242,18 @@ function pasteClip(clip: Clip): string {
     const selector = renameSel(r.selector);
     const style: StyleMap = {};
     for (const [k, v] of Object.entries(r.style)) style[k] = v.includes(MARK) ? mapCssUrls(v, ref => fromSite(mainCss, ref)) : v;
-    const opts = r.media ? { atRuleType: 'media', atRuleParams: r.media } : {};
+    const opts: Record<string, string> = r.media ? { atRuleType: 'media', atRuleParams: r.media } : {};
     const have = existing.get(normMedia(r.media) + '|' + normSelector(selector));
-    if (!have) { editor.Css.setRule(selector, style, opts); addedRules++; continue; }
+    if (!have) { editor.Css.setRule(selector, style, opts); ruleRecs.push({ selector, opts, before: null, after: style }); addedRules++; continue; }
     const missing = Object.entries(style).filter(([k]) => !(k in have.style));
     const differs = Object.entries(style).some(([k, v]) => k in have.style && have.style[k] !== v);
     if (differs) kept++;
     if (missing.length && have.sheet === ctl.cssPath) {
       const rule = editor.Css.getRule(selector, opts);
-      editor.Css.setRule(selector, { ...((rule?.getStyle() as StyleMap) || {}), ...Object.fromEntries(missing) }, opts);
+      const prevStyle = { ...((rule?.getStyle() as StyleMap) || {}) };
+      const nextStyle = { ...prevStyle, ...Object.fromEntries(missing) };
+      editor.Css.setRule(selector, nextStyle, opts);
+      ruleRecs.push({ selector, opts, before: prevStyle, after: nextStyle });
       addedRules++;
     }
   }
@@ -258,7 +266,7 @@ function pasteClip(clip: Clip): string {
   else added = (wrapper.find('main')[0] || wrapper).append(html);
   const cmp = Array.isArray(added) ? added[0] : (added as unknown as Component);
   if (cmp) { editor.select(cmp); cmp.getEl()?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-  ctl.designToCode();
+  if (rec) rec.finish(ruleRecs, clip.label); else ctl.designToCode();
 
   const bits = [`Pasted: ${clip.label}`];
   if (addedRules) bits.push(`added ${addedRules} style rule${addedRules === 1 ? '' : 's'} to ${ctl.cssPath || mainCss}`);
@@ -279,7 +287,7 @@ export function duplicateSelected(): string {
   if (!cmp || cmp === ctl.editor?.getWrapper()) return 'Click a part of your page first, then Duplicate.';
   const clip = makeClip(cmp);
   if (!clip) return 'That part can\'t be duplicated.';
-  return pasteClip({ ...clip, files: {} }).replace(/^Pasted:/, 'Duplicated:');
+  return pasteClip({ ...clip, files: {} }, 'Duplicate').replace(/^Pasted:/, 'Duplicated:');
 }
 
 // ---------- keyboard shortcuts and the selected-part toolbar ----------
@@ -329,5 +337,6 @@ export function installClipboard(editor: Editor) {
   };
   editor.on('component:mount', fixToolbar);
   editor.on('component:selected', fixToolbar);
+  installPasteHistory(editor);
   void clipboard.load();
 }

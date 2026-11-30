@@ -10,6 +10,7 @@ const paths: Record<string, string> = {
   video: 'M3 6h13v12H3zM16 10l5-3v10l-5-3',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   paste: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M12 11v7M9 15l3 3 3-3',
+  parent: 'M4 4h16v16H4zM12 17V9M8.5 12.5L12 9l3.5 3.5',
   duplicate: 'M8 8h12v12H8zM4 16V4h12M14 11v6M11 14h6',
   save: 'M5 3h11l3 3v15H5zM8 3v5h8V3M8 14h8v7H8z',
   open: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9zM7 10h15l-4 9H3',

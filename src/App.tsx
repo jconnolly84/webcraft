@@ -7,6 +7,8 @@ import { findNav } from './lib/page';
 import { ctl, SITE_BASE, type DeviceId } from './editor/controller';
 import { navBlockHtml } from './editor/blocks';
 import { installClipboard } from './editor/clipboard';
+import { installPartMenu } from './editor/partMenu';
+import { PartMenu } from './ui/PartMenu';
 import type { Problem } from './lib/checker';
 import { FileTree } from './ui/FileTree';
 import { RightPanel, type RightTab } from './ui/RightPanel';
@@ -85,6 +87,7 @@ export default function App() {
     ctl.onNotice = notify;
     ctl.onPickImage = (cmp, isNew) => setPicker({ cmp, isNew });
     ctl.onPickMedia = (cmp, isNew) => setMediaPick({ cmp, isNew });
+    ctl.onOpenPage = (p) => openPage(p);
     (window as unknown as { webcraft: unknown }).webcraft = { site, ctl };
     (async () => {
       if ('serviceWorker' in navigator) {
@@ -103,6 +106,7 @@ export default function App() {
       // Start the Design canvas once the service worker is in charge, so it can serve the site.
       const editor = ctl.init(canvasRef.current!, { styles: mounts.styles.current!, layers: mounts.layers.current!, traits: mounts.traits.current!, selectors: mounts.selectors.current! });
       installClipboard(editor);
+      installPartMenu(editor, mounts.layers.current!);
       await new Promise<void>(res => {
         const t0 = Date.now();
         const tick = () => (ctl.canvasReady || Date.now() - t0 > 8000 ? res() : window.setTimeout(tick, 100));
@@ -440,6 +444,7 @@ export default function App() {
       }} />}
       {tour !== null && <Tour step={tour} setStep={setTour} />}
       {toast && <div className="toast" role="status" onClick={() => setToast(null)}>{toast}</div>}
+      <PartMenu />
       <DialogHost />
     </div>
   );
