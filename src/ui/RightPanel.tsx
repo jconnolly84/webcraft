@@ -3,6 +3,8 @@ import type { Component } from 'grapesjs';
 import { ctl } from '../editor/controller';
 import { SIMPLE_BLOCKS } from '../editor/blocks';
 import { site } from '../lib/site';
+import { clipboard, copySelected, pasteClipboard, duplicateSelected } from '../editor/clipboard';
+import { Icon } from './icons';
 import { isImage, relativePath, resolveRef } from '../lib/paths';
 
 export type RightTab = 'add' | 'style' | 'allstyles' | 'settings' | 'layers';
@@ -13,6 +15,7 @@ interface Props {
   setTab: (t: RightTab) => void;
   version: number;
   onChangePicture: (cmp: Component) => void;
+  onChangeMedia: (cmp: Component) => void;
   mounts: { styles: React.RefObject<HTMLDivElement | null>; layers: React.RefObject<HTMLDivElement | null>; traits: React.RefObject<HTMLDivElement | null>; selectors: React.RefObject<HTMLDivElement | null> };
   editorReady: boolean;
 }
@@ -67,7 +70,7 @@ function ColourField({ label, value, onChange, title }: { label: string; value: 
   );
 }
 
-function ElementSettings({ cmp, onChangePicture }: { cmp: Component; onChangePicture: (c: Component) => void }) {
+function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Component; onChangePicture: (c: Component) => void; onChangeMedia: (c: Component) => void }) {
   const tag = (cmp.get('tagName') || '').toLowerCase();
   const type = cmp.get('type');
   const attrs = cmp.getAttributes();
@@ -85,6 +88,17 @@ function ElementSettings({ cmp, onChangePicture }: { cmp: Component; onChangePic
           <input value={alt} placeholder="e.g. A red bike leaning on a wall" onChange={e => { setAlt(e.target.value); cmp.addAttributes({ alt: e.target.value }); ctl.designToCode(); }} />
         </label>
         {!alt.trim() && <p className="warn">Add alt text: it is needed for accessibility.</p>}
+      </Section>
+    );
+  }
+  if (tag === 'audio' || tag === 'video') {
+    const info = ctl.mediaInfo(cmp);
+    const word = tag === 'audio' ? 'Sound' : 'Video';
+    return (
+      <Section title={word}>
+        <p className="media-file">{info.path ? <><Icon name={tag} size={18} /> {info.path}</> : <span className="warn">No file chosen yet.</span>}</p>
+        <button type="button" className="btn-primary wide" onClick={() => onChangeMedia(cmp)} title={`Choose a different ${word.toLowerCase()} file, caption, loop${tag === 'video' ? ', width or cover picture' : ''}`}>Change file or options</button>
+        <p className="hint">Press ▶ on the player to play it here. Drag its bar to jump.</p>
       </Section>
     );
   }
@@ -135,7 +149,31 @@ function ElementSettings({ cmp, onChangePicture }: { cmp: Component; onChangePic
   return null;
 }
 
-function SimpleStyle({ cmp, onChangePicture }: { cmp: Component | undefined; onChangePicture: (c: Component) => void }) {
+const say = (m: string) => ctl.onNotice?.(m);
+
+/** Copy / Paste / Duplicate for the selected part. */
+function PartActions() {
+  return (
+    <div className="part-actions" role="group" aria-label="Copy and paste">
+      <button type="button" onClick={() => say(copySelected())} title="Copy this part with its styles (Ctrl+C). Then open any page and Paste."><Icon name="copy" size={18} /> Copy</button>
+      <button type="button" onClick={() => say(pasteClipboard())} disabled={!clipboard.clip} title={clipboard.clip ? `Paste “${clipboard.clip.label}” after this part (Ctrl+V)` : 'Copy something first'}><Icon name="paste" size={18} /> Paste</button>
+      <button type="button" onClick={() => say(duplicateSelected())} title="Make a copy of this part just after it, on this page"><Icon name="duplicate" size={18} /> Duplicate</button>
+    </div>
+  );
+}
+
+/** Shown in Add (and Style when nothing is selected) while something is copied. */
+function PasteCard() {
+  const clip = clipboard.clip;
+  if (!clip) return null;
+  return (
+    <button type="button" className="paste-card" onClick={() => say(pasteClipboard())} title="Paste it after the selected part, or at the end of the page (Ctrl+V)">
+      <Icon name="paste" size={22} /><span><strong>Paste</strong> {clip.label}<small>copied from {clip.from}{clip.siteName !== site.name ? ` (${clip.siteName})` : ''}</small></span>
+    </button>
+  );
+}
+
+function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component | undefined; onChangePicture: (c: Component) => void; onChangeMedia: (c: Component) => void }) {
   const [targetSel, setTargetSel] = useState<string>('');
   const [, force] = useState(0);
   const editor = ctl.editor;
@@ -148,6 +186,7 @@ function SimpleStyle({ cmp, onChangePicture }: { cmp: Component | undefined; onC
     return (
       <div className="style-empty">
         <p><strong>Click something on your page</strong> to change how it looks.</p>
+        {clipboard.clip && <PasteCard />}
         <button type="button" className="btn-plain wide" onClick={() => wrapper && editor?.select(wrapper)} title="Change the background colour and text of the whole page">Style the whole page</button>
       </div>
     );
@@ -171,7 +210,8 @@ function SimpleStyle({ cmp, onChangePicture }: { cmp: Component | undefined; onC
   return (
     <div className="simple-style">
       <p className="selected-name">Selected: <strong>{name}</strong></p>
-      <ElementSettings cmp={cmp} onChangePicture={onChangePicture} />
+      {cmp !== wrapper && <PartActions />}
+      <ElementSettings cmp={cmp} onChangePicture={onChangePicture} onChangeMedia={onChangeMedia} />
       <label className="field" title="Choose what your changes apply to">
         <span>Apply changes to</span>
         <select value={target?.selector} onChange={e => setTargetSel(e.target.value)}>
@@ -233,9 +273,11 @@ function SimpleStyle({ cmp, onChangePicture }: { cmp: Component | undefined; onC
   );
 }
 
-export function RightPanel({ more, tab, setTab, version, onChangePicture, mounts, editorReady }: Props) {
+export function RightPanel({ more, tab, setTab, version, onChangePicture, onChangeMedia, mounts, editorReady }: Props) {
   const blocksRef = useRef<HTMLDivElement>(null);
   const cmp = ctl.selected;
+  const [, setClipV] = useState(0);
+  useEffect(() => clipboard.subscribe(() => setClipV(n => n + 1)), []);
 
   useEffect(() => {
     const editor = ctl.editor;
@@ -262,11 +304,12 @@ export function RightPanel({ more, tab, setTab, version, onChangePicture, mounts
         ))}
       </div>
       <div className="tab-body" hidden={tab !== 'add'}>
+        <PasteCard />
         <p className="hint">Drag a part onto your page, or click it to add it after the selected part.</p>
         <div ref={blocksRef} className="blocks" />
       </div>
       <div className="tab-body" hidden={tab !== 'style'} data-version={version}>
-        <SimpleStyle cmp={cmp} onChangePicture={onChangePicture} />
+        <SimpleStyle cmp={cmp} onChangePicture={onChangePicture} onChangeMedia={onChangeMedia} />
       </div>
       <div className="tab-body gjs-host" hidden={tab !== 'allstyles'}>
         <p className="hint">Classes on the selected part. Style changes are saved into your stylesheet.</p>

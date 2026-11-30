@@ -4,7 +4,9 @@ import type { Component } from 'grapesjs';
 import { TEMPLATES } from '../lib/templates';
 import { canUseFolders, site } from '../lib/site';
 import { checkSite, type Problem } from '../lib/checker';
-import { isImage, slug, ext } from '../lib/paths';
+import { isImage, slug, ext, PLAYABLE_AUDIO, PLAYABLE_VIDEO } from '../lib/paths';
+import { BIG_MEDIA } from '../lib/checker';
+import type { MediaOptions } from '../editor/controller';
 import { Icon } from './icons';
 
 // ---------- Welcome ----------
@@ -78,6 +80,9 @@ const HOWTOS: [string, string[]][] = [
   ['Add a new page', ['Click “New page” in My site (on the left).', 'Type a name, e.g. “Gallery”. WebCraft makes gallery.html with the same navigation bar.', 'Link to it from your other pages (see below).']],
   ['Link your pages together', ['Click a link or button on your page.', 'Open the Style tab and choose a page in “Link goes to”.', 'Or add a Navigation bar from Add: it links to all your pages.']],
   ['Add a picture', ['Click “Add picture” in My site to copy a picture into your images folder.', 'Drag “Image” from Add onto your page and choose the picture.', 'Type alt text that describes the picture.']],
+  ['Copy a part to another page', ['Click the part you want, e.g. a styled button. Press Ctrl+C, or click Copy (at the top of Style, or the copy icon on the part’s little toolbar).', 'Open the other page in My site. Click the part it should go after (or click nothing to put it at the end).', 'Press Ctrl+V or click Paste. Its styles come with it, so it looks the same. Undo takes it away again.', 'Duplicate makes a second copy just after it on the same page.']],
+  ['Add a sound (audio)', ['Drag “Audio” from Add onto your page (or click it).', 'Pick a sound from your site, or “Add a file from my computer” (MP3 is best; WAV and OGG work too). It is copied into your audio folder.', 'Press ▶ on the player to listen. To change it later, select it and click “Change file or options” in Style.']],
+  ['Add a video file', ['Drag “Video file” from Add onto your page (or click it).', 'Pick a video from your site, or “Add a file from my computer” (MP4 is best; WebM works too). It is copied into your video folder.', 'Choose a width, a cover picture and a caption if you like. Press ▶ to play it, and drag the bar to jump to any point.', 'Keep videos short: Check my site warns about files over 50 MB. For YouTube videos use “Video (YouTube)”.']],
   ['Change colours and fonts', ['Click the part you want to change.', 'Open Style. Choose what to change: one part, a class, or all parts of that kind.', 'Pick a colour, font or size. Your stylesheet (css/style.css) is updated for you.']],
   ['Change words', ['Double-click any text on the page and type.', 'Click outside the text when you have finished.']],
   ['Save your work', ['Press Save (or Ctrl+S).', 'If you opened a folder, your files are saved into it.', 'If your site is in this browser, it saves here: use ⋯ More > Download .zip to keep a copy.']],
@@ -114,7 +119,7 @@ export function CheckPanel({ onClose, onJump, version }: { onClose: () => void; 
     <aside className="side-sheet" role="dialog" aria-labelledby="check-title">
       <div className="sheet-head"><h2 id="check-title">Check my site</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close"><Icon name="close" /></button></div>
       {problems.length === 0 ? (
-        <p className="all-good">✓ No problems found. Every link, picture, alt text and page title checks out.</p>
+        <p className="all-good">✓ No problems found. Every link, picture, sound, video, alt text and page title checks out.</p>
       ) : (
         <>
           <p>{problems.length} thing{problems.length === 1 ? '' : 's'} to fix. Click one to jump to it.</p>
@@ -201,6 +206,116 @@ export function PictureModal({ cmp, isNew, onDone }: PictureProps) {
         <div className="dialog-actions">
           <button type="button" className="btn-plain" onClick={() => onDone(null, alt)}>{isNew ? 'Not now' : 'Cancel'}</button>
           <button type="submit" className="btn-primary" disabled={!chosen && alt.trim() === current}>Use this picture</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ---------- Sound and video chooser ----------
+
+const MB = 1024 * 1024;
+
+/** Copy sound/video files from the computer into audio/ or video/. Returns [added paths, problems]. */
+export async function addMediaFiles(files: FileList | File[], kind: 'audio' | 'video'): Promise<[string[], string[]]> {
+  const ok = kind === 'audio' ? PLAYABLE_AUDIO : PLAYABLE_VIDEO;
+  const added: string[] = [], problems: string[] = [];
+  for (const f of Array.from(files)) {
+    const e = ext(f.name);
+    if (!ok.includes(e)) {
+      problems.push(`${f.name} can't be used: choose ${kind === 'audio' ? 'an MP3, WAV or OGG sound' : 'an MP4 or WebM video'}${['mov', 'avi', 'wmv', 'mkv'].includes(e) ? ' (convert it to MP4 first)' : ''}.`);
+      continue;
+    }
+    if (f.size > 300 * MB) { problems.push(`${f.name} is too big (${Math.round(f.size / MB)} MB). Use a shorter or smaller file.`); continue; }
+    let name = `${slug(f.name)}.${e}`;
+    let n = 2;
+    while (site.has(`${kind}/${name}`)) name = `${slug(f.name)}-${n++}.${e}`;
+    const path = `${kind}/${name}`;
+    site.write(path, f);
+    added.push(path);
+  }
+  await site.flush();
+  return [added, problems];
+}
+
+function fileSize(path: string | null): number {
+  const d = path ? site.read(path) : undefined;
+  return d === undefined ? 0 : typeof d === 'string' ? d.length : d.size;
+}
+function sizeLabel(path: string) {
+  const n = fileSize(path);
+  return n >= MB ? `${(n / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+interface MediaProps {
+  kind: 'audio' | 'video';
+  isNew: boolean;
+  initial: MediaOptions;
+  onDone: (o: MediaOptions | null) => void;
+}
+
+export function MediaModal({ kind, isNew, initial, onDone }: MediaProps) {
+  const [o, setO] = useState<MediaOptions>(initial);
+  const [msg, setMsg] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const ok = kind === 'audio' ? PLAYABLE_AUDIO : PLAYABLE_VIDEO;
+  const files = site.paths().filter(p => ok.includes(ext(p)));
+  const pictures = site.paths().filter(isImage);
+  const set = (patch: Partial<MediaOptions>) => setO(prev => ({ ...prev, ...patch }));
+  const word = kind === 'audio' ? 'sound' : 'video';
+  const chosenSize = fileSize(o.path);
+
+  return (
+    <div className="modal-backdrop">
+      <form className="modal picture-modal media-modal" role="dialog" aria-modal="true" aria-labelledby="media-title" onSubmit={e => { e.preventDefault(); onDone(o); }}>
+        <h2 id="media-title">{isNew ? `Choose a ${word}` : `Change the ${word}`}</h2>
+        <div className="media-list" aria-label={`${word} files in your site`}>
+          {files.length === 0 && <p className="hint">Your site has no {word} files yet. Add one from your computer.</p>}
+          {files.map(p => (
+            <button key={p} type="button" aria-pressed={o.path === p} className={'media-item' + (o.path === p ? ' chosen' : '')} onClick={() => set({ path: p })} title={p}>
+              <Icon name={kind} /><span className="media-name">{p}</span><small>{sizeLabel(p)}</small>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="btn-plain wide" onClick={() => fileRef.current?.click()} title={`Copy a ${word} from your computer into your ${kind} folder`}>
+          <Icon name="plus" /> Add a file from my computer ({kind === 'audio' ? 'MP3, WAV or OGG' : 'MP4 or WebM'})…
+        </button>
+        <input ref={fileRef} type="file" hidden accept={kind === 'audio' ? '.mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg' : '.mp4,.webm,video/mp4,video/webm'} onChange={async e => {
+          if (!e.target.files?.length) return;
+          const [added, problems] = await addMediaFiles(e.target.files, kind);
+          if (added[0]) set({ path: added[0] });
+          setMsg([...added.map(a => `Added ${a}.`), ...problems].join(' '));
+          e.target.value = '';
+        }} />
+        {msg && <p className="hint" role="status">{msg}</p>}
+        {chosenSize > BIG_MEDIA && <p className="warn">This file is big ({Math.round(chosenSize / MB)} MB), so your page will load slowly. Try a shorter clip{kind === 'video' ? ' or a smaller MP4 (e.g. 720p)' : ' or an MP3'}.</p>}
+
+        <div className="media-options">
+          {kind === 'video' && (
+            <>
+              <label className="field"><span>Width</span>
+                <select value={o.width} onChange={e => set({ width: e.target.value })}>
+                  <option value="">Full width (fits the page)</option><option value="640">Large (640 px)</option><option value="480">Medium (480 px)</option><option value="320">Small (320 px)</option>
+                  {o.width && !['640', '480', '320'].includes(o.width) && <option value={o.width}>{o.width} px</option>}
+                </select>
+              </label>
+              <label className="field" title="A picture shown before the video starts"><span>Cover picture (optional)</span>
+                <select value={o.poster || ''} onChange={e => set({ poster: e.target.value || null })}>
+                  <option value="">None (shows the first frame)</option>
+                  {pictures.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+          <label className="field" title="Words shown under the player"><span>Caption (optional)</span>
+            <input value={o.caption} onChange={e => set({ caption: e.target.value })} placeholder={kind === 'audio' ? 'e.g. Our school song' : 'e.g. Our trip to the science museum'} />
+          </label>
+          <label className="check"><input type="checkbox" checked={o.loop} onChange={e => set({ loop: e.target.checked })} /> Play again from the start when it ends (loop)</label>
+          {kind === 'video' && <label className="check" title="Browsers only let videos start by themselves with the sound off"><input type="checkbox" checked={o.autoplay} onChange={e => set({ autoplay: e.target.checked })} /> Start playing by itself, with the sound off</label>}
+        </div>
+        <div className="dialog-actions">
+          <button type="button" className="btn-plain" onClick={() => onDone(null)}>{isNew ? 'Not now' : 'Cancel'}</button>
+          <button type="submit" className="btn-primary" disabled={!o.path}>Use this {word}</button>
         </div>
       </form>
     </div>

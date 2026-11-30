@@ -9,7 +9,7 @@ import { site } from '../lib/site';
 import { splitPage, joinPage, readHead, formatBodyHtml, addStylesheetLink, type PageParts } from '../lib/page';
 import { applyRuleChanges, normMedia, normSelector, selectorsIn, simpleRules, type RuleChange, type StyleMap } from '../lib/cssPatch';
 import { dirname, relativePath, resolveRef, isImage, basename } from '../lib/paths';
-import { registerBlocks } from './blocks';
+import { registerBlocks, registerMediaTypes } from './blocks';
 
 export type DeviceId = 'desktop' | 'tablet' | 'mobile';
 
@@ -24,6 +24,8 @@ const FRAME_URL = new URL('./canvas-frame.html', window.location.href).href;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const pluginFn = (m: any): ((...a: any[]) => void) | null => (typeof m === 'function' ? m : typeof m?.default === 'function' ? m.default : typeof m?.default?.default === 'function' ? m.default.default : null);
 
+export interface MediaOptions { path: string | null; caption: string; loop: boolean; autoplay: boolean; width: string; poster: string | null }
+
 export interface StyleTarget { selector: string; label: string; note: string }
 
 type Listener = () => void;
@@ -37,6 +39,10 @@ class EditorController {
   /** Set by the UI: called when a picture needs choosing (new image, or double-click on one). */
   onPickImage: ((cmp: Component, isNew: boolean) => void) | null = null;
   onNotice: ((msg: string) => void) | null = null;
+  /** Set by the UI: called when a sound or video file needs choosing. */
+  onPickMedia: ((cmp: Component, isNew: boolean) => void) | null = null;
+  /** True while Design view is on screen (keyboard copy/paste only works then). */
+  designVisible = true;
 
   private parts: PageParts = { before: '', body: '', scripts: [], after: '' };
   private baselineHtml = '';
@@ -86,6 +92,7 @@ class EditorController {
     this.editor = editor;
     try { pluginFn(blocksBasic)?.(editor, { flexGrid: true, category: 'More parts' }); } catch (e) { console.warn('basic blocks', e); }
     try { pluginFn(presetWebpage)?.(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] }); } catch (e) { console.warn('preset', e); }
+    registerMediaTypes(editor);
     registerBlocks(editor);
 
     // Our own picture chooser instead of the built-in asset manager.
@@ -129,7 +136,7 @@ class EditorController {
   friendlyName(cmp: Component): string {
     if (cmp === this.editor?.getWrapper()) return 'The whole page';
     const tag = (cmp.get('tagName') || '').toLowerCase();
-    const names: Record<string, string> = { h1: 'Main heading (h1)', h2: 'Heading (h2)', h3: 'Heading (h3)', h4: 'Heading (h4)', p: 'Paragraph (p)', a: 'Link (a)', img: 'Picture (img)', nav: 'Navigation bar (nav)', footer: 'Footer', header: 'Header', main: 'Main content (main)', section: 'Section', ul: 'List (ul)', ol: 'Numbered list (ol)', li: 'List item (li)', form: 'Form', input: 'Input box', textarea: 'Text box', button: 'Button', label: 'Label', iframe: 'Video / embedded page', hr: 'Divider (hr)', table: 'Table', span: 'Text (span)' };
+    const names: Record<string, string> = { audio: 'Sound player (audio)', video: 'Video player (video)', figure: 'Figure (with caption)', figcaption: 'Caption', h1: 'Main heading (h1)', h2: 'Heading (h2)', h3: 'Heading (h3)', h4: 'Heading (h4)', p: 'Paragraph (p)', a: 'Link (a)', img: 'Picture (img)', nav: 'Navigation bar (nav)', footer: 'Footer', header: 'Header', main: 'Main content (main)', section: 'Section', ul: 'List (ul)', ol: 'Numbered list (ol)', li: 'List item (li)', form: 'Form', input: 'Input box', textarea: 'Text box', button: 'Button', label: 'Label', iframe: 'Video / embedded page', hr: 'Divider (hr)', table: 'Table', span: 'Text (span)' };
     const cls = (cmp.getClasses() as string[])[0];
     const base = names[tag] || (tag === 'div' ? 'Box (div)' : `<${tag}>`);
     return cls ? `${base} · .${cls}` : base;
@@ -204,7 +211,7 @@ class EditorController {
 
   /** GrapesJS gives parts made-up ids (e.g. id="i3k9x") when they are selected. Keep only ids
    *  the student wrote (or set in Settings) and ids that are actually styled. */
-  private cleanIds(html: string): string {
+  cleanIds(html: string): string {
     const editor = this.editor;
     if (!editor) return html;
     const keep = new Set<string>();
@@ -308,7 +315,7 @@ class EditorController {
   addBlock(block: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
     const editor = this.editor;
     if (!editor || !this.pagePath) return;
-    const sel = editor.getSelected();
+    const sel = this.insertAnchor(editor.getSelected());
     const wrapper = editor.getWrapper()!;
     let added: Component[];
     if (sel && sel !== wrapper && sel.parent()) {
@@ -323,6 +330,13 @@ class EditorController {
     if (cmp) { editor.select(cmp); cmp.getEl()?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   }
 
+  /** New parts go after the selected part; a player inside its caption <figure> counts as the figure. */
+  insertAnchor(sel: Component | undefined): Component | undefined {
+    const p = sel?.parent();
+    if (sel && p && (p.get('tagName') || '').toLowerCase() === 'figure' && /^(audio|video|img|figcaption)$/i.test(sel.get('tagName') || '')) return p;
+    return sel;
+  }
+
   private afterBlockDrop(cmp: Component | undefined, block: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
     const css: string | undefined = block?.get?.('wcCss');
     if (css && this.editor) {
@@ -333,7 +347,9 @@ class EditorController {
         this.editor.Css.setRule(selector, style);
       }
     }
-    if (cmp && (cmp.get('type') === 'image' || block?.get?.('id') === 'wc-image')) {
+    if (cmp && (cmp.get('type') === 'wc-audio' || cmp.get('type') === 'wc-video-file')) {
+      if (this.onPickMedia) this.onPickMedia(cmp, true);
+    } else if (cmp && (cmp.get('type') === 'image' || block?.get?.('id') === 'wc-image')) {
       const img = cmp.get('type') === 'image' ? cmp : cmp.find('img')[0];
       if (img && this.onPickImage) this.onPickImage(img, true);
     }
@@ -414,6 +430,64 @@ class EditorController {
     cmp.addAttributes({ alt });
     cmp.set('src', this.srcFor(sitePath));
     if (!this.swReady) this.fallbackMedia();
+    this.designToCode();
+  }
+
+  // ---------- sound and video ----------
+
+  /** Read the current settings of an <audio>/<video> part (for the chooser). */
+  mediaInfo(cmp: Component): MediaOptions {
+    const a = cmp.getAttributes() as Record<string, unknown>;
+    const page = this.pagePath || '';
+    const src = String(a.src ?? cmp.find('source')[0]?.getAttributes().src ?? '');
+    const parent = cmp.parent();
+    const cap = parent && (parent.get('tagName') || '').toLowerCase() === 'figure' ? parent.find('figcaption')[0] : undefined;
+    const on = (k: string) => a[k] !== undefined && a[k] !== false;
+    return {
+      path: src ? resolveRef(page, src) : null,
+      caption: cap ? (cap.getEl()?.textContent || '').trim() : '',
+      loop: on('loop'),
+      autoplay: on('autoplay'),
+      width: a.width !== undefined ? String(a.width) : '',
+      poster: a.poster ? resolveRef(page, String(a.poster)) : null,
+    };
+  }
+
+  /** Set the file and options of an <audio>/<video> part. Writes clean HTML. */
+  setMedia(cmp: Component, o: MediaOptions) {
+    const isVideo = (cmp.get('tagName') || '').toLowerCase() === 'video';
+    const attrs: Record<string, unknown> = { controls: true };
+    if (o.path) attrs.src = this.srcFor(o.path);
+    cmp.find('source').forEach(s => s.remove()); // one clear src="" is easiest to read
+    const drop: string[] = [];
+    if (o.loop) attrs.loop = true; else drop.push('loop');
+    if (isVideo) {
+      if (o.autoplay) Object.assign(attrs, { autoplay: true, muted: true, playsinline: true }); else drop.push('autoplay', 'muted', 'playsinline');
+      if (o.width) attrs.width = o.width; else drop.push('width');
+      if (o.poster) attrs.poster = this.srcFor(o.poster); else drop.push('poster');
+    }
+    cmp.removeAttributes(drop);
+    cmp.addAttributes(attrs);
+    // Caption: a <figure> around the player with a <figcaption>.
+    const parent = cmp.parent();
+    const inFigure = parent && (parent.get('tagName') || '').toLowerCase() === 'figure';
+    const esc = o.caption.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    if (o.caption) {
+      if (inFigure) {
+        const cap = parent!.find('figcaption')[0];
+        if (cap) cap.components(esc); else parent!.append(`<figcaption>${esc}</figcaption>`);
+      } else if (parent) {
+        const at = cmp.index();
+        const html = cmp.toHTML();
+        const fig = parent.components().add(`<figure class="media">${html}<figcaption>${esc}</figcaption></figure>`, { at }) as unknown as Component | Component[];
+        cmp.remove();
+        const f = Array.isArray(fig) ? fig[0] : fig;
+        const inner = f?.find(isVideo ? 'video' : 'audio')[0];
+        if (inner) this.editor?.select(inner);
+      }
+    } else if (inFigure) {
+      parent!.find('figcaption').forEach(c => c.remove());
+    }
     this.designToCode();
   }
 

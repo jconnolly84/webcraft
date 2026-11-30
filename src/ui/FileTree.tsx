@@ -1,5 +1,5 @@
 import { site } from '../lib/site';
-import { isHtml, isCss, isJs, isImage, basename, dirname } from '../lib/paths';
+import { isHtml, isCss, isJs, isImage, isAudio, isVideo, basename, dirname } from '../lib/paths';
 import { Icon } from './icons';
 
 interface Props {
@@ -17,6 +17,8 @@ function iconFor(path: string) {
   if (isCss(path)) return 'style';
   if (isJs(path)) return 'script';
   if (isImage(path)) return 'picture';
+  if (isAudio(path)) return 'audio';
+  if (isVideo(path)) return 'video';
   return 'file';
 }
 
@@ -25,6 +27,8 @@ function kindLabel(path: string) {
   if (isCss(path)) return 'stylesheet';
   if (isJs(path)) return 'script';
   if (isImage(path)) return 'picture';
+  if (isAudio(path)) return 'sound';
+  if (isVideo(path)) return 'video';
   return 'file';
 }
 
@@ -63,7 +67,7 @@ export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFold
         <ul>{pages.length ? pages.map(p => row(p, p)) : <li className="empty">No pages yet. Click “New page”.</li>}</ul>
         {order.map(folder => (
           <div key={folder || '(top)'}>
-            <h3><Icon name="folder" size={16} /> {folder === '' ? 'Other files' : folder === 'images' ? 'Images folder' : folder}</h3>
+            <h3><Icon name="folder" size={16} /> {folder === '' ? 'Other files' : folder === 'images' ? 'Images folder' : folder === 'audio' ? 'Sounds (audio)' : folder === 'video' ? 'Videos' : folder}</h3>
             <ul>{groups.get(folder)!.length ? groups.get(folder)!.map(p => row(p)) : <li className="empty">Empty folder</li>}</ul>
           </div>
         ))}

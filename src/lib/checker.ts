@@ -2,11 +2,11 @@
 // Messages are written for students and say how to fix each problem.
 
 import { site } from './site';
-import { isHtml, isCss, resolveRef, basename } from './paths';
+import { isHtml, isCss, resolveRef, basename, ext, isAudio, isVideo, PLAYABLE_AUDIO, PLAYABLE_VIDEO } from './paths';
 
 export interface Problem {
   page: string; // file the problem is in
-  kind: 'title' | 'alt' | 'image' | 'link' | 'stylesheet' | 'script' | 'css-url';
+  kind: 'title' | 'alt' | 'image' | 'link' | 'stylesheet' | 'script' | 'css-url' | 'media';
   message: string;
   fix: string;
   /** What to look for to jump to the problem: an attribute name and its value as written. */
@@ -29,8 +29,34 @@ function caseHint(path: string): string {
   return match ? ` There is a file called "${match}": the capital letters must match exactly.` : '';
 }
 
+const MB = 1024 * 1024;
+export const BIG_MEDIA = 50 * MB;
+
+function sizeOf(path: string): number {
+  const d = site.read(path);
+  return d === undefined ? 0 : typeof d === 'string' ? d.length : d.size;
+}
+
+/** Very large files and formats that some browsers can't play. Each file is reported once. */
+function mediaChecks(page: string, src: string, path: string, what: string, problems: Problem[], seen: Set<string>) {
+  if (seen.has(path)) return;
+  seen.add(path);
+  const size = sizeOf(path);
+  const e = ext(path);
+  if (size > BIG_MEDIA) problems.push({ page, kind: 'media', attr: 'src', value: src,
+    message: `${path} is very big (${Math.round(size / MB)} MB). Pages with big files load slowly.`,
+    fix: what === 'video' ? 'Use a shorter clip, or export it smaller (for example 720p MP4, H.264). Aim for under 50 MB.' : 'Save it as an MP3 instead, or use a shorter clip. Aim for under 50 MB.' });
+  if (isVideo(path) && !PLAYABLE_VIDEO.includes(e)) problems.push({ page, kind: 'media', attr: 'src', value: src,
+    message: `${path} is a .${e} video, which many browsers can't play.`, fix: 'Convert it to MP4 (H.264): it plays in every browser.' });
+  else if (isAudio(path) && !PLAYABLE_AUDIO.includes(e)) problems.push({ page, kind: 'media', attr: 'src', value: src,
+    message: `${path} is a .${e} sound file, which some browsers can't play.`, fix: 'Convert it to MP3: it plays in every browser.' });
+  else if (e === 'wav' && size > 10 * MB) problems.push({ page, kind: 'media', attr: 'src', value: src,
+    message: `${path} is a large WAV file (${Math.round(size / MB)} MB).`, fix: 'Save it as an MP3: it sounds the same and is about ten times smaller.' });
+}
+
 export function checkSite(): Problem[] {
   const problems: Problem[] = [];
+  const seen = new Set<string>();
   for (const page of site.pages()) {
     const html = site.readText(page) || '';
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -79,10 +105,24 @@ export function checkSite(): Problem[] {
       if (!exists(resolveRef(page, src))) problems.push({ page, kind: 'script', attr: 'src', value: src,
         message: `${page} loads a script that can't be found: "${src}".`, fix: 'Check the file name and folder of your JavaScript file.' + caseHint(resolveRef(page, src) || '') });
     });
-    doc.querySelectorAll('source[src], video[src], audio[src]').forEach((m) => {
-      const src = m.getAttribute('src') || '';
-      if (!exists(resolveRef(page, src))) problems.push({ page, kind: 'image', attr: 'src', value: src,
-        message: `A video or sound file can't be found: "${src}" on ${page}.`, fix: 'Check the file is in your site folder and the name matches.' + caseHint(resolveRef(page, src) || '') });
+    doc.querySelectorAll('audio, video').forEach((m) => {
+      const what = m.tagName === 'AUDIO' ? 'sound' : 'video';
+      const own = m.getAttribute('src');
+      const sources = [...m.querySelectorAll('source[src]')].map(s => s.getAttribute('src') || '');
+      if (!own && !sources.length) problems.push({ page, kind: 'media', message: `A ${what} player on ${page} has no file chosen.`, fix: `Select it and click “Change file or options” in Style to pick a ${what} file.` });
+      for (const src of own ? [own] : sources) {
+        const path = resolveRef(page, src);
+        if (!exists(path)) {
+          problems.push({ page, kind: 'media', attr: 'src', value: src,
+            message: `This ${what} file can't be found: "${src}" on ${page}.`,
+            fix: `Is it in your ${what === 'sound' ? 'audio' : 'video'} folder? Check the file name and folder.` + caseHint(path || '') });
+          continue;
+        }
+        if (path) mediaChecks(page, src, path, what, problems, seen);
+      }
+      const poster = m.getAttribute('poster');
+      if (poster && !exists(resolveRef(page, poster))) problems.push({ page, kind: 'media', attr: 'src', value: own || undefined,
+        message: `The cover picture (poster) of a video on ${page} can't be found: "${poster}".`, fix: 'Select the video and choose its cover picture again in “Change file or options”.' });
     });
   }
 

@@ -7,7 +7,8 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
 import { site } from '../lib/site';
-import { isHtml, isCss, isJs, isImage, isText, basename } from '../lib/paths';
+import { isHtml, isCss, isJs, isImage, isText, isAudio, isVideo, basename, relativePath } from '../lib/paths';
+import { SITE_BASE } from '../editor/controller';
 import { ctl } from '../editor/controller';
 import { Icon } from './icons';
 
@@ -37,6 +38,22 @@ function Preview({ path }: { path: string }) {
     return () => URL.revokeObjectURL(u);
   }, [path]);
   return <div className="image-preview"><img src={url} alt={`Preview of ${path}`} /><p>{path}</p></div>;
+}
+
+/** Sound/video files: play them (served by the service worker, so seeking works) and show the HTML to use. */
+function MediaPreview({ path }: { path: string }) {
+  const src = SITE_BASE + path.split('/').map(encodeURIComponent).join('/');
+  const tag = isAudio(path) ? 'audio' : 'video';
+  const page = ctl.pagePath;
+  const code = `<${tag} controls src="${page ? relativePath(page, path) : path}"></${tag}>`;
+  return (
+    <div className="image-preview media-preview">
+      {tag === 'audio' ? <audio controls src={src} /> : <video controls src={src} style={{ maxWidth: '100%', maxHeight: '60vh' }} />}
+      <p>{path}</p>
+      <p className="hint">To put it on {page || 'a page'}, use “{tag === 'audio' ? 'Audio' : 'Video file'}” in Add, or this HTML:</p>
+      <code>{code}</code>
+    </div>
+  );
 }
 
 export function CodePane({ files, active, setActive, onClose, version, wrap, onFocus }: Props) {
@@ -85,7 +102,8 @@ export function CodePane({ files, active, setActive, onClose, version, wrap, onF
           onCreateEditor={(view) => { codeView.current = view; }}
         />
       )}
-      {path && !isText(path) && !isImage(path) && <div className="code-empty">This file can't be shown as code.</div>}
+      {path && (isAudio(path) || isVideo(path)) && <MediaPreview key={path} path={path} />}
+      {path && !isText(path) && !isImage(path) && !isAudio(path) && !isVideo(path) && <div className="code-empty">This file can't be shown as code.</div>}
     </section>
   );
 }

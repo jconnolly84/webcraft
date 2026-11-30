@@ -22,7 +22,7 @@ type DirHandle = any;
 export const canUseFolders = typeof (window as any).showDirectoryPicker === 'function';
 
 const MAX_FILES = 3000;
-const MAX_FILE_BYTES = 60 * 1024 * 1024;
+const MAX_FILE_BYTES = 300 * 1024 * 1024; // big videos are allowed; Check my site warns over 50 MB
 
 export type ConfirmFn = (message: string) => Promise<boolean>;
 
@@ -212,7 +212,8 @@ class Site {
   async exportZip(): Promise<Blob> {
     await this.flush();
     const zip = new JSZip();
-    for (const [p, e] of this.files) zip.file(p, e.data);
+    // Pictures, sounds and videos are already compressed: store them as they are (much faster).
+    for (const [p, e] of this.files) zip.file(p, e.data, isText(p) ? {} : { compression: 'STORE' });
     for (const f of this.folders) if (![...this.files.keys()].some(p => p.startsWith(f + '/'))) zip.folder(f);
     return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   }

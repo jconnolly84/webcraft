@@ -15,7 +15,25 @@ function cssFor(...selectors: string[]): string {
     .join('\n');
 }
 
-export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-two', 'wc-three', 'wc-card', 'wc-video', 'wc-form', 'wc-divider', 'wc-footer'];
+export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-two', 'wc-three', 'wc-card', 'wc-audio', 'wc-video-file', 'wc-video', 'wc-form', 'wc-divider', 'wc-footer'];
+
+/** CSS added (only if missing) the first time a sound or video player is added. */
+const MEDIA_CSS = `audio { display: block; width: 100%; max-width: 480px; }
+video { display: block; max-width: 100%; height: auto; }
+.media { margin: 16px 0; }
+.media figcaption { font-size: 0.9em; color: #555555; margin-top: 6px; }`;
+
+/** <audio> and <video> files (not YouTube) are their own simple parts: the browser's own
+ *  player with controls, so they play and seek in Design view too. */
+export function registerMediaTypes(editor: Editor) {
+  const dc = editor.Components;
+  const media = (type: string, tag: 'audio' | 'video') => dc.addType(type, {
+    isComponent: (el: HTMLElement) => (el.tagName === tag.toUpperCase() ? { type } : false),
+    model: { defaults: { tagName: tag, droppable: false, attributes: { controls: true }, traits: [] } },
+  });
+  media('wc-audio', 'audio');
+  media('wc-video-file', 'video');
+}
 
 export function navBlockHtml(links: { label: string; href: string }[]): string {
   const items = links.length ? links : [{ label: 'Home', href: 'index.html' }];
@@ -39,6 +57,10 @@ export function registerBlocks(editor: Editor) {
     '<div class="row"><div class="col"><p>Column one</p></div><div class="col"><p>Column two</p></div><div class="col"><p>Column three</p></div></div>', cssFor('.row', '.col'));
   add('wc-card', 'Card', '<rect x="8" y="6" width="32" height="36" rx="4"/><path d="M14 16h20M14 24h20M14 32h12"/>',
     '<div class="card"><h3>Card title</h3><p>Some text about this.</p></div>', cssFor('.card'));
+  add('wc-audio', 'Audio', '<path d="M8 19h7l10-8v26l-10-8H8z"/><path d="M32 17a9 9 0 0 1 0 14M37 12a16 16 0 0 1 0 24"/>',
+    { type: 'wc-audio' }, MEDIA_CSS, { title: 'Add a sound player (MP3, WAV or OGG). Drag it onto your page or click to add it' });
+  add('wc-video-file', 'Video file', '<rect x="5" y="10" width="38" height="28" rx="3"/><path d="M5 17h38M5 31h38M12 10v7M20 10v7M28 10v7M36 10v7M12 31v7M20 31v7M28 31v7M36 31v7"/>',
+    { type: 'wc-video-file' }, MEDIA_CSS, { title: 'Add a video player for your own MP4 or WebM video. Drag it onto your page or click to add it' });
   add('wc-video', 'Video (YouTube)', '<rect x="5" y="10" width="38" height="28" rx="6"/><path d="M20 18l10 6-10 6z" fill="currentColor"/>',
     '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Video" allowfullscreen></iframe></div>', cssFor('.video-wrap'),
     { title: 'Drag onto your page, then paste a YouTube link in Style' });

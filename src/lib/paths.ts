@@ -2,6 +2,11 @@
 
 const TEXT_EXT = new Set(['html', 'htm', 'css', 'js', 'mjs', 'json', 'txt', 'svg', 'md', 'xml', 'csv', 'webmanifest']);
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'ico', 'bmp']);
+const AUDIO_EXT = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'wma', 'aif', 'aiff']);
+const VIDEO_EXT = new Set(['mp4', 'webm', 'ogv', 'm4v', 'mov', 'avi', 'wmv', 'mkv', 'flv']);
+/** Formats every browser plays (what the Audio / Video blocks accept). */
+export const PLAYABLE_AUDIO = ['mp3', 'wav', 'ogg'];
+export const PLAYABLE_VIDEO = ['mp4', 'webm'];
 const HIDDEN_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 const SKIP_DIRS = new Set(['node_modules', '.git', '__macosx']);
 
@@ -16,6 +21,9 @@ export function isHtml(path: string) { const e = ext(path); return e === 'html' 
 export function isCss(path: string) { return ext(path) === 'css'; }
 export function isJs(path: string) { const e = ext(path); return e === 'js' || e === 'mjs'; }
 export function isImage(path: string) { return IMAGE_EXT.has(ext(path)); }
+export function isAudio(path: string) { return AUDIO_EXT.has(ext(path)); }
+export function isVideo(path: string) { return VIDEO_EXT.has(ext(path)); }
+export function isMedia(path: string) { return isAudio(path) || isVideo(path); }
 
 /** Files and folders a student does not need to see (system files, hidden files). */
 export function isHiddenName(name: string) {
@@ -73,7 +81,8 @@ export const MIME: Record<string, string> = {
   txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', xml: 'application/xml', csv: 'text/csv',
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
   webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp',
-  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', pdf: 'application/pdf',
   webmanifest: 'application/manifest+json',
 };

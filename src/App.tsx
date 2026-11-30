@@ -6,11 +6,12 @@ import { newPageHtml } from './lib/templates';
 import { findNav } from './lib/page';
 import { ctl, SITE_BASE, type DeviceId } from './editor/controller';
 import { navBlockHtml } from './editor/blocks';
+import { installClipboard } from './editor/clipboard';
 import type { Problem } from './lib/checker';
 import { FileTree } from './ui/FileTree';
 import { RightPanel, type RightTab } from './ui/RightPanel';
 import { CodePane, codeUndo, codeRedo } from './ui/CodePane';
-import { Welcome, HelpPanel, CheckPanel, PictureModal, Tour, addPictureFiles } from './ui/Panels';
+import { Welcome, HelpPanel, CheckPanel, PictureModal, MediaModal, Tour, addPictureFiles } from './ui/Panels';
 import { DialogHost, confirmDialog, promptDialog, alertDialog } from './ui/dialogs';
 import { Icon } from './ui/icons';
 
@@ -58,6 +59,7 @@ export default function App() {
   const [check, setCheck] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
   const [picker, setPicker] = useState<{ cmp: Component; isNew: boolean } | null>(null);
+  const [mediaPick, setMediaPick] = useState<{ cmp: Component; isNew: boolean } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
@@ -82,6 +84,7 @@ export default function App() {
     site.confirm = (m) => confirmDialog('Please check', <p style={{ whiteSpace: 'pre-wrap' }}>{m}</p>, 'Yes');
     ctl.onNotice = notify;
     ctl.onPickImage = (cmp, isNew) => setPicker({ cmp, isNew });
+    ctl.onPickMedia = (cmp, isNew) => setMediaPick({ cmp, isNew });
     (window as unknown as { webcraft: unknown }).webcraft = { site, ctl };
     (async () => {
       if ('serviceWorker' in navigator) {
@@ -99,6 +102,7 @@ export default function App() {
       }
       // Start the Design canvas once the service worker is in charge, so it can serve the site.
       const editor = ctl.init(canvasRef.current!, { styles: mounts.styles.current!, layers: mounts.layers.current!, traits: mounts.traits.current!, selectors: mounts.selectors.current! });
+      installClipboard(editor);
       await new Promise<void>(res => {
         const t0 = Date.now();
         const tick = () => (ctl.canvasReady || Date.now() - t0 > 8000 ? res() : window.setTimeout(tick, 100));
@@ -120,6 +124,8 @@ export default function App() {
     const b = ctl.editor?.Blocks.get('wc-nav');
     if (b && page) b.set('content', navBlockHtml(site.pages().map(p => ({ label: pageLabel(p), href: relativePath(page, p) }))));
   }, [version, page]);
+
+  useEffect(() => { ctl.designVisible = view !== 'code'; }, [view]);
 
   // Re-measure the canvas when the layout changes.
   useEffect(() => { window.setTimeout(() => ctl.editor?.refresh(), 50); }, [view, more, split, help, check]);
@@ -401,7 +407,7 @@ export default function App() {
           </div>
         </main>
 
-        <RightPanel more={more} tab={rightTab} setTab={setRightTab} version={version} onChangePicture={(cmp) => setPicker({ cmp, isNew: false })} mounts={mounts} editorReady={editorReady} />
+        <RightPanel more={more} tab={rightTab} setTab={setRightTab} version={version} onChangePicture={(cmp) => setPicker({ cmp, isNew: false })} onChangeMedia={(cmp) => setMediaPick({ cmp, isNew: false })} mounts={mounts} editorReady={editorReady} />
         {help && <HelpPanel onClose={() => setHelp(false)} onTour={() => { setHelp(false); setTour(0); }} />}
         {check && <CheckPanel onClose={() => setCheck(false)} onJump={jump} version={version} />}
       </div>
@@ -425,6 +431,12 @@ export default function App() {
           const ph = site.paths().find(p => /placeholder/i.test(p));
           if (ph) ctl.setImage(cmp, ph, alt || 'Placeholder picture'); else { cmp.remove(); ctl.designToCode(); }
         } else if (alt !== (cmp.getAttributes().alt || '')) { cmp.addAttributes({ alt }); ctl.designToCode(); }
+      }} />}
+      {mediaPick && <MediaModal kind={(mediaPick.cmp.get('tagName') || '').toLowerCase() === 'audio' ? 'audio' : 'video'} isNew={mediaPick.isNew} initial={ctl.mediaInfo(mediaPick.cmp)} onDone={(o) => {
+        const { cmp, isNew } = mediaPick;
+        setMediaPick(null);
+        if (o && o.path) ctl.setMedia(cmp, o);
+        else if (isNew) { cmp.remove(); ctl.designToCode(); }
       }} />}
       {tour !== null && <Tour step={tour} setStep={setTour} />}
       {toast && <div className="toast" role="status" onClick={() => setToast(null)}>{toast}</div>}

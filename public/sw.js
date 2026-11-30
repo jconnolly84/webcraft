@@ -4,7 +4,7 @@
 //    (relative links, linked CSS/JS, CSS url() backgrounds, fonts and images all work).
 // 2. Offline: the editor itself is cached after the first visit.
 
-const CACHE = 'webcraft-app-v2';
+const CACHE = 'webcraft-app-v3';
 const SCOPE = new URL(self.registration.scope);
 const SITE_PREFIX = SCOPE.pathname + 'site/';
 
@@ -14,7 +14,8 @@ const MIME = {
   txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', xml: 'application/xml', csv: 'text/csv',
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
   webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp',
-  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', pdf: 'application/pdf',
   webmanifest: 'application/manifest+json',
 };
@@ -60,7 +61,25 @@ function notFound(path) {
   return new Response(body, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
-async function serveSite(url) {
+// Sound and video players ask for parts of a file ("Range" requests) so they can seek.
+function rangeResponse(blob, type, range) {
+  const size = blob.size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  let start, end;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+    else { start = Math.max(0, size - Number(m[2])); end = size - 1; } // last N bytes
+  }
+  if (start === undefined || start >= size || start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' } });
+  }
+  return new Response(blob.slice(start, end + 1, type), {
+    status: 206,
+    headers: { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' },
+  });
+}
+
+async function serveSite(url, req) {
   let path = url.pathname.slice(SITE_PREFIX.length);
   try { path = decodeURIComponent(path); } catch { /* use as is */ }
   if (path === '' || path.endsWith('/')) path += 'index.html';
@@ -69,7 +88,10 @@ async function serveSite(url) {
   if (!file) return notFound(path);
   const ext = (file.path.split('.').pop() || '').toLowerCase();
   const type = MIME[ext] || 'application/octet-stream';
-  return new Response(file.data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
+  const blob = file.data instanceof Blob ? file.data : new Blob([file.data], { type });
+  const range = req && req.headers.get('range');
+  if (range) return rangeResponse(blob, type, range);
+  return new Response(blob, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(blob.size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
 }
 
 self.addEventListener('message', (event) => {
@@ -82,7 +104,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== SCOPE.origin) return;
   if (url.pathname.startsWith(SITE_PREFIX)) {
-    event.respondWith(serveSite(url));
+    event.respondWith(serveSite(url, req));
     return;
   }
   if (!url.pathname.startsWith(SCOPE.pathname)) return;

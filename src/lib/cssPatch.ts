@@ -247,3 +247,19 @@ export function simpleRules(css: string): { selector: string; style: StyleMap }[
   }
   return out;
 }
+
+/** Every plain rule in a stylesheet, top level and inside @media, with its media text ('' for none). */
+export function allRules(css: string): { selector: string; media: string; style: StyleMap }[] {
+  const out: { selector: string; media: string; style: StyleMap }[] = [];
+  const walk = (rules: ParsedRule[], media: string) => {
+    for (const r of rules) {
+      if (r.children) { if (/^@media\b/i.test(r.prelude)) walk(r.children, r.prelude.replace(/^@media\s*/i, '').trim()); continue; }
+      if (r.prelude.startsWith('@')) continue;
+      const style: StyleMap = {};
+      for (const d of parseDecls(css, r.open + 1, r.close)) style[d.prop] = css.slice(d.valueStart, d.valueEnd);
+      out.push({ selector: r.prelude.replace(/\s+/g, ' '), media, style });
+    }
+  };
+  walk(parseRules(css, 0, css.length), '');
+  return out;
+}
