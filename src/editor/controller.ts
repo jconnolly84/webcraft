@@ -196,7 +196,19 @@ class EditorController {
 
   private currentBodyHtml(): string {
     const html = this.editor?.getHtml() || '';
-    return html.replace(/^\s*<body[^>]*>/i, '').replace(/<\/body>\s*$/i, '');
+    return this.cleanIds(html.replace(/^\s*<body[^>]*>/i, '').replace(/<\/body>\s*$/i, ''));
+  }
+
+  /** GrapesJS gives parts made-up ids (e.g. id="i3k9x") when they are selected. Keep only ids
+   *  the student wrote (or set in Settings) and ids that are actually styled. */
+  private cleanIds(html: string): string {
+    const editor = this.editor;
+    if (!editor) return html;
+    const keep = new Set<string>();
+    const wrapper = editor.getWrapper();
+    if (wrapper) [wrapper, ...wrapper.find('*')].forEach(c => { const id = (c.get('attributes') as Record<string, string> | undefined)?.id; if (id) keep.add(id); });
+    editor.Css.getRules().forEach(r => { const m = /^#([-\w]+)$/.exec(r.selectorsToString()); if (m && Object.keys(r.getStyle()).length) keep.add(m[1]); });
+    return html.replace(/\sid="([^"]*)"/g, (all, id: string) => (keep.has(id) ? all : ''));
   }
 
   // ---------- Design -> Code ----------
@@ -262,6 +274,7 @@ class EditorController {
       const style: StyleMap = {};
       const raw = rule.getStyle() as Record<string, unknown>;
       for (const k of Object.keys(raw).sort()) if (!k.startsWith('__') && raw[k] !== undefined && raw[k] !== '') style[k] = String(raw[k]);
+      if (!Object.keys(style).length) return; // empty rules (made when a part is selected) aren't written
       map.set(normMedia(media) + '|' + normSelector(selector), { selector, media, style });
     });
     return map;

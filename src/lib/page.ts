@@ -96,10 +96,17 @@ function startTag(el: Element) {
 
 function isBlockEl(n: Node) { return n.nodeType === 1 && BLOCK.has((n as Element).tagName.toLowerCase()); }
 
-function hasBlockChild(el: Element) { return [...el.childNodes].some(isBlockEl); }
+function hasBlockChild(el: Element) { return [...el.childNodes].some(isBlockEl) || onePerLine(el.childNodes); }
+
+/** Several elements and no loose text (e.g. links in a <nav>): one per line reads best. */
+function onePerLine(nodes: NodeListOf<ChildNode> | ChildNode[]) {
+  const list = [...nodes];
+  return list.filter(n => n.nodeType === 1).length >= 2 && !list.some(n => n.nodeType === 3 && (n.textContent || '').trim());
+}
 
 function formatNodes(nodes: NodeListOf<ChildNode> | ChildNode[], depth: number, out: string[]) {
   const pad = '  '.repeat(depth);
+  const split = onePerLine(nodes);
   let inline = '';
   const flush = () => { const t = inline.replace(/\s+/g, ' ').trim(); if (t) out.push(pad + t); inline = ''; };
   for (const n of nodes) {
@@ -108,7 +115,7 @@ function formatNodes(nodes: NodeListOf<ChildNode> | ChildNode[], depth: number, 
     if (n.nodeType !== 1) continue;
     const el = n as Element;
     const tag = el.tagName.toLowerCase();
-    if (!isBlockEl(el)) { inline += el.outerHTML; continue; }
+    if (!isBlockEl(el)) { inline += el.outerHTML; if (split) flush(); continue; }
     flush();
     if (VOID.has(tag)) { out.push(pad + startTag(el)); continue; }
     if (RAW.has(tag) || !hasBlockChild(el)) {
