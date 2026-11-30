@@ -1,3 +1,53 @@
 # WebCraft
 
-A free, browser-based visual web page editor (Design, Split and Code views) for students. Work in progress.
+**WebCraft is a free visual web page editor that runs in your browser.** Build pages by dragging and dropping in Design view, and see (and edit) the real HTML and CSS in Code view. It was made for KS4 students who are building websites for the first time, for example for OCR Creative iMedia R097.
+
+Live: **https://jconnolly84.github.io/webcraft/**
+
+- **Design · Split · Code views.** Changes in Design view are written into your code; changes in your code update Design view.
+- **Your code stays yours.** Design view only edits the page's body. The `<head>`, `<script>` tags and your stylesheet's comments and layout are kept as you wrote them. Style changes are written as tidy rules into your real stylesheet (for example `css/style.css`), not as inline styles.
+- **Real websites, not just single pages.** Open a folder on your computer (Chrome/Edge), a `.zip`, or start from a template (Blank, 3-page site, Kiosk). Links between pages, linked CSS and JavaScript, CSS backgrounds, fonts and pictures all work in Design view and in Preview.
+- **Student-friendly.** Simple mode by default (switch to *More tools* for Split view, every CSS setting, a page parts tree and more blocks), plain-English labels, tooltips on every button, alt text prompts, Undo/Redo, autosave to the browser and a 5-step tip tour. Blocks can be dragged or clicked.
+- **Check my site** finds broken links, missing pictures, missing alt text and missing page titles, with a numbered list of fixes you can click to jump to.
+- **Private.** Nothing is uploaded and there are no analytics. Works offline after the first visit.
+
+## Where your work is saved
+
+| You opened… | Save (Ctrl+S) writes to… |
+| --- | --- |
+| A folder on your computer (Chrome, Edge) | That folder. WebCraft checks before replacing a file that was changed by another program. Next time, click “Carry on with …” to reconnect. |
+| A template or a `.zip` | This browser. Use **⋯ More › Download .zip** to keep a copy or hand it in. |
+
+A backup copy is always kept in the browser, so if the tab closes before you save to a folder, WebCraft offers to bring your changes back when you reconnect.
+
+## How it works
+
+- `src/lib/site.ts` keeps the site's files, saves them to a folder (File System Access API, with the folder handle stored in IndexedDB) or to IndexedDB, and imports/exports `.zip` files (JSZip).
+- `public/sw.js` is a service worker “virtual server”: anything under `./site/` is served from the site files in IndexedDB. The Design canvas and Preview both use it, so relative links, stylesheets, scripts, `url()` backgrounds, fonts and images behave like a real website. It also caches WebCraft for offline use.
+- `src/editor/controller.ts` connects [GrapesJS](https://grapesjs.com) to the files: Design → Code on every change (formatted HTML, minimal stylesheet edits via `src/lib/cssPatch.ts`), Code → Design 600 ms after you stop typing (or Ctrl+Enter / *Sync to Design*).
+- `src/lib/checker.ts` is the “Check my site” tester.
+
+## Develop
+
+You need Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev       # http://localhost:5173
+npm run build     # production build in dist/
+npm run preview   # serve the production build locally
+```
+
+Service workers need `localhost` or HTTPS, so test with `npm run dev` or `npm run preview`, not by opening `index.html` as a file.
+
+## Deploy to GitHub Pages
+
+The workflow in `.github/workflows/deploy.yml` builds and deploys on every push to `main`. On a new repository: **Settings › Pages › Build and deployment › Source: GitHub Actions**, then push to `main`. `vite.config.ts` uses `base: './'`, so the build works at any path (for example `/webcraft/`).
+
+## Credits and licence
+
+WebCraft is MIT licensed (see `LICENSE`). It is built with:
+
+- [GrapesJS](https://github.com/GrapesJS/grapesjs), with `grapesjs-blocks-basic` and `grapesjs-preset-webpage` (BSD-3-Clause)
+- [CodeMirror](https://codemirror.net) and `@uiw/react-codemirror` (MIT)
+- [JSZip](https://stuk.github.io/jszip/) (MIT or GPLv3), [React](https://react.dev) and [Vite](https://vite.dev) (MIT)
