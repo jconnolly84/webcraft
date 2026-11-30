@@ -57,7 +57,11 @@ class EditorController {
     const createElement = document.createElement;
     document.createElement = function (this: Document, tag: string, opts?: ElementCreationOptions) {
       const el = createElement.call(this, tag, opts);
-      if (String(tag).toLowerCase() === 'iframe') (el as HTMLIFrameElement).src = FRAME_URL;
+      if (String(tag).toLowerCase() === 'iframe' && !(el as HTMLIFrameElement).src) {
+        // Only the canvas frame: put things back as soon as it has been made.
+        (el as HTMLIFrameElement).src = FRAME_URL;
+        document.createElement = createElement;
+      }
       return el;
     } as typeof document.createElement;
     let editor: Editor;
@@ -88,9 +92,11 @@ class EditorController {
       undoManager: { trackSelection: false },
       richTextEditor: { actions: ['bold', 'italic', 'underline', 'link'] },
     } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
-    } finally {
+    } catch (e) {
       document.createElement = createElement;
+      throw e;
     }
+    window.setTimeout(() => { document.createElement = createElement; }, 5000);
     this.editor = editor;
     try { pluginFn(blocksBasic)?.(editor, { flexGrid: true, category: 'More parts' }); } catch (e) { console.warn('basic blocks', e); }
     try { pluginFn(presetWebpage)?.(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] }); } catch (e) { console.warn('preset', e); }
