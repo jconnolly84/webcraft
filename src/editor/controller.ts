@@ -67,7 +67,10 @@ class EditorController {
       styleManager: { appendTo: mounts.styles },
       layerManager: { appendTo: mounts.layers },
       traitManager: { appendTo: mounts.traits },
-      blockManager: { appendTo: undefined },
+      blockManager: {
+        // Clicking a block adds it too (easier than dragging on touch screens and Chromebooks).
+        appendOnClick: (block: any) => this.addBlock(block), // eslint-disable-line @typescript-eslint/no-explicit-any
+      },
       assetManager: { upload: false },
       deviceManager: {
         devices: [
@@ -295,6 +298,25 @@ class EditorController {
   }
 
   // ---------- blocks ----------
+
+  /** Add a block after the selected part, or at the end of <main> (or the page). */
+  addBlock(block: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const editor = this.editor;
+    if (!editor || !this.pagePath) return;
+    const sel = editor.getSelected();
+    const wrapper = editor.getWrapper()!;
+    let added: Component[];
+    if (sel && sel !== wrapper && sel.parent()) {
+      const parent = sel.parent()!;
+      added = parent.components().add(block.get('content'), { at: sel.index() + 1 }) as unknown as Component[];
+    } else {
+      const main = wrapper.find('main')[0] || wrapper;
+      added = main.append(block.get('content'));
+    }
+    const cmp = Array.isArray(added) ? added[0] : (added as unknown as Component);
+    this.afterBlockDrop(cmp, block);
+    if (cmp) { editor.select(cmp); cmp.getEl()?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  }
 
   private afterBlockDrop(cmp: Component | undefined, block: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
     const css: string | undefined = block?.get?.('wcCss');

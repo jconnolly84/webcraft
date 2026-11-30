@@ -26,7 +26,7 @@ export function registerBlocks(editor: Editor) {
   const bm = editor.Blocks;
   const cat = 'Add';
   const add = (id: string, label: string, media: string, content: unknown, wcCss = '', extra: Record<string, unknown> = {}) =>
-    bm.add(id, { label, media: ic(media), category: cat, content, wcCss, attributes: { title: extra.title as string || `Drag “${label}” onto your page` }, ...extra } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+    bm.add(id, { label, media: ic(media), category: cat, content, wcCss, attributes: { title: extra.title as string || `Drag “${label}” onto your page, or click to add it` }, ...extra } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
 
   add('wc-heading', 'Heading', '<path d="M12 10v28M36 10v28M12 24h24"/>', '<h2>A new heading</h2>');
   add('wc-text', 'Paragraph', '<path d="M8 12h32M8 20h32M8 28h32M8 36h20"/>', '<p>Type your text here. Double-click to edit it.</p>');

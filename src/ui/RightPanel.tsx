@@ -262,7 +262,7 @@ export function RightPanel({ more, tab, setTab, version, onChangePicture, mounts
         ))}
       </div>
       <div className="tab-body" hidden={tab !== 'add'}>
-        <p className="hint">Drag a part onto your page.</p>
+        <p className="hint">Drag a part onto your page, or click it to add it after the selected part.</p>
         <div ref={blocksRef} className="blocks" />
       </div>
       <div className="tab-body" hidden={tab !== 'style'} data-version={version}>
