@@ -209,7 +209,12 @@ class EditorController {
     if (!editor) return html;
     const keep = new Set<string>();
     const wrapper = editor.getWrapper();
-    if (wrapper) [wrapper, ...wrapper.find('*')].forEach(c => { const id = (c.get('attributes') as Record<string, string> | undefined)?.id; if (id) keep.add(id); });
+    // Ids already in the page's code are the student's, so they stay.
+    const source = site.readText(this.pagePath || '') || '';
+    for (const m of source.matchAll(/\sid\s*=\s*["']([^"']+)["']/g)) keep.add(m[1]);
+    // GrapesJS's own ids look like "iqrwm" or "i3k9-2"; any other id was typed by the student.
+    const madeUp = /^i[a-z0-9]{3,6}(-\d+)?$/;
+    if (wrapper) [wrapper, ...wrapper.find('*')].forEach(c => { const id = (c.get('attributes') as Record<string, string> | undefined)?.id; if (id && !madeUp.test(id)) keep.add(id); });
     editor.Css.getRules().forEach(r => { const m = /^#([-\w]+)$/.exec(r.selectorsToString()); if (m && Object.keys(r.getStyle()).length) keep.add(m[1]); });
     return html.replace(/\sid="([^"]*)"/g, (all, id: string) => (keep.has(id) ? all : ''));
   }
