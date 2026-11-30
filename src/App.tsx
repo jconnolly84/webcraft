@@ -82,8 +82,7 @@ export default function App() {
     site.confirm = (m) => confirmDialog('Please check', <p style={{ whiteSpace: 'pre-wrap' }}>{m}</p>, 'Yes');
     ctl.onNotice = notify;
     ctl.onPickImage = (cmp, isNew) => setPicker({ cmp, isNew });
-    const editor = ctl.init(canvasRef.current!, { styles: mounts.styles.current!, layers: mounts.layers.current!, traits: mounts.traits.current!, selectors: mounts.selectors.current! });
-    editor.on('load', () => setEditorReady(true));
+    (window as unknown as { webcraft: unknown }).webcraft = { site, ctl };
     (async () => {
       if ('serviceWorker' in navigator) {
         try {
@@ -98,6 +97,10 @@ export default function App() {
           ctl.swReady = Boolean(navigator.serviceWorker.controller);
         } catch (e) { console.warn('Service worker unavailable', e); }
       }
+      // Start the Design canvas once the service worker is in charge, so it can serve the site.
+      const editor = ctl.init(canvasRef.current!, { styles: mounts.styles.current!, layers: mounts.layers.current!, traits: mounts.traits.current!, selectors: mounts.selectors.current! });
+      await new Promise<void>(res => { if (editor.Canvas.getDocument()?.body) res(); else editor.on('load', () => res()); window.setTimeout(res, 8000); });
+      setEditorReady(true);
       const rem = await site.rememberedFolder();
       setRemembered(rem?.name ?? null);
       const bs = await site.browserSiteName();

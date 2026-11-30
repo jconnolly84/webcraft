@@ -16,6 +16,13 @@ export type DeviceId = 'desktop' | 'tablet' | 'mobile';
 interface Snap { selector: string; media: string; style: StyleMap }
 
 export const SITE_BASE = new URL('./site/', window.location.href).href;
+/** The Design canvas loads this real page (inside the service worker's scope) so the
+ *  service worker controls it and can serve the site's pictures, CSS and fonts. */
+const FRAME_URL = new URL('./canvas-frame.html', window.location.href).href;
+
+// grapesjs plugins are published as UMD bundles; get the plugin function whatever the bundler gives us.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const pluginFn = (m: any): ((...a: any[]) => void) | null => (typeof m === 'function' ? m : typeof m?.default === 'function' ? m.default : typeof m?.default?.default === 'function' ? m.default.default : null);
 
 export interface StyleTarget { selector: string; label: string; note: string }
 
@@ -47,7 +54,15 @@ class EditorController {
 
   init(container: HTMLElement, mounts: { styles: HTMLElement; layers: HTMLElement; traits: HTMLElement; selectors: HTMLElement }) {
     if (this.editor) return this.editor;
-    const editor = grapesjs.init({
+    const createElement = document.createElement;
+    document.createElement = function (this: Document, tag: string, opts?: ElementCreationOptions) {
+      const el = createElement.call(this, tag, opts);
+      if (String(tag).toLowerCase() === 'iframe') (el as HTMLIFrameElement).src = FRAME_URL;
+      return el;
+    } as typeof document.createElement;
+    let editor: Editor;
+    try {
+    editor = grapesjs.init({
       container,
       height: '100%',
       width: 'auto',
@@ -69,13 +84,16 @@ class EditorController {
           { id: 'mobile', name: 'Phone', width: '375px', widthMedia: '480px' },
         ],
       },
-      canvas: { notTextable: [] },
+      canvas: { notTextable: [], frameContent: '' },
       undoManager: { trackSelection: false },
       richTextEditor: { actions: ['bold', 'italic', 'underline', 'link'] },
     } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+    } finally {
+      document.createElement = createElement;
+    }
     this.editor = editor;
-    try { blocksBasic(editor, { flexGrid: true, category: 'More parts' } as any); } catch (e) { console.warn('basic blocks', e); }
-    try { presetWebpage(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] } as any); } catch (e) { console.warn('preset', e); }
+    try { pluginFn(blocksBasic)?.(editor, { flexGrid: true, category: 'More parts' }); } catch (e) { console.warn('basic blocks', e); }
+    try { pluginFn(presetWebpage)?.(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] }); } catch (e) { console.warn('preset', e); }
     registerBlocks(editor);
 
     // Our own picture chooser instead of the built-in asset manager.

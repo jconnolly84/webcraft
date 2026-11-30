@@ -131,7 +131,7 @@ a { color: var(--accent); }
 .simple .blocks .gjs-block-category .gjs-title { display: none; }
 .blocks .gjs-block { width: auto !important; min-height: 92px !important; margin: 0 !important; padding: 10px 6px !important; border: 1px solid var(--line) !important; border-radius: 10px !important; background: var(--panel-2) !important; color: var(--text) !important; box-shadow: none !important; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px !important; font-weight: 600; }
 .blocks .gjs-block:hover { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
-.blocks .gjs-block svg { color: var(--accent); }
+.blocks .gjs-block svg { color: var(--accent); fill: none !important; width: 40px; height: 40px; }
 .blocks .gjs-block-label { font-family: inherit !important; }
 
 .field { display: grid; gap: 4px; margin: 0 0 10px; font-size: 14px; }
