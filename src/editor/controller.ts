@@ -54,19 +54,7 @@ class EditorController {
 
   init(container: HTMLElement, mounts: { styles: HTMLElement; layers: HTMLElement; traits: HTMLElement; selectors: HTMLElement }) {
     if (this.editor) return this.editor;
-    const createElement = document.createElement;
-    document.createElement = function (this: Document, tag: string, opts?: ElementCreationOptions) {
-      const el = createElement.call(this, tag, opts);
-      if (String(tag).toLowerCase() === 'iframe' && !(el as HTMLIFrameElement).src) {
-        // Only the canvas frame: put things back as soon as it has been made.
-        (el as HTMLIFrameElement).src = FRAME_URL;
-        document.createElement = createElement;
-      }
-      return el;
-    } as typeof document.createElement;
-    let editor: Editor;
-    try {
-    editor = grapesjs.init({
+    const editor: Editor = grapesjs.init({
       container,
       height: '100%',
       width: 'auto',
@@ -92,11 +80,6 @@ class EditorController {
       undoManager: { trackSelection: false },
       richTextEditor: { actions: ['bold', 'italic', 'underline', 'link'] },
     } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
-    } catch (e) {
-      document.createElement = createElement;
-      throw e;
-    }
-    window.setTimeout(() => { document.createElement = createElement; }, 5000);
     this.editor = editor;
     try { pluginFn(blocksBasic)?.(editor, { flexGrid: true, category: 'More parts' }); } catch (e) { console.warn('basic blocks', e); }
     try { pluginFn(presetWebpage)?.(editor, { useCustomTheme: false, showStylesOnChange: false, blocks: ['link-block', 'quote', 'text-basic'] }); } catch (e) { console.warn('preset', e); }
@@ -115,8 +98,38 @@ class EditorController {
     editor.on('component:toggled component:selected component:deselected', () => this.emit());
     editor.on('block:drag:stop', (cmp: Component | undefined, block: any) => this.afterBlockDrop(cmp, block)); // eslint-disable-line @typescript-eslint/no-explicit-any
     editor.on('component:add', (cmp: Component) => { if (!this.swReady) this.fallbackMedia(); if (cmp.get('type') === 'image' && cmp.get('activate')) cmp.set('activate', false); });
-    editor.on('load', () => { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); });
+    // GrapesJS starts its canvas as about:blank, which the service worker can't serve files to.
+    // Point the frame at a real page in scope; GrapesJS re-renders into it when it loads.
+    editor.on('load', () => { if (!this.useControlledFrame()) { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); } });
+    editor.on('canvas:frame:load:body', () => { if (this.frameMoved) { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); this.emit(); } });
     return editor;
+  }
+
+  private frameMoved = false;
+
+  private useControlledFrame(): boolean {
+    const frame = this.editor?.Canvas.getFrameEl();
+    if (!frame || !this.swReady || frame.getAttribute('src')) return false;
+    if (frame.contentWindow?.navigator.serviceWorker?.controller) return false;
+    this.frameMoved = true;
+    frame.src = FRAME_URL;
+    return true;
+  }
+
+  /** True once the canvas can show the site's own files. */
+  get canvasReady(): boolean {
+    const w = this.editor?.Canvas.getWindow();
+    return Boolean(w?.document.body && (!this.swReady || w.navigator.serviceWorker?.controller));
+  }
+
+  /** A friendly name for the selected part. */
+  friendlyName(cmp: Component): string {
+    if (cmp === this.editor?.getWrapper()) return 'The whole page';
+    const tag = (cmp.get('tagName') || '').toLowerCase();
+    const names: Record<string, string> = { h1: 'Main heading (h1)', h2: 'Heading (h2)', h3: 'Heading (h3)', h4: 'Heading (h4)', p: 'Paragraph (p)', a: 'Link (a)', img: 'Picture (img)', nav: 'Navigation bar (nav)', footer: 'Footer', header: 'Header', main: 'Main content (main)', section: 'Section', ul: 'List (ul)', ol: 'Numbered list (ol)', li: 'List item (li)', form: 'Form', input: 'Input box', textarea: 'Text box', button: 'Button', label: 'Label', iframe: 'Video / embedded page', hr: 'Divider (hr)', table: 'Table', span: 'Text (span)' };
+    const cls = (cmp.getClasses() as string[])[0];
+    const base = names[tag] || (tag === 'div' ? 'Box (div)' : `<${tag}>`);
+    return cls ? `${base} · .${cls}` : base;
   }
 
   // ---------- loading a page ----------

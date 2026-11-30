@@ -99,7 +99,12 @@ export default function App() {
       }
       // Start the Design canvas once the service worker is in charge, so it can serve the site.
       const editor = ctl.init(canvasRef.current!, { styles: mounts.styles.current!, layers: mounts.layers.current!, traits: mounts.traits.current!, selectors: mounts.selectors.current! });
-      await new Promise<void>(res => { if (editor.Canvas.getDocument()?.body) res(); else editor.on('load', () => res()); window.setTimeout(res, 8000); });
+      await new Promise<void>(res => {
+        const t0 = Date.now();
+        const tick = () => (ctl.canvasReady || Date.now() - t0 > 8000 ? res() : window.setTimeout(tick, 100));
+        editor.on('load', tick);
+        tick();
+      });
       setEditorReady(true);
       const rem = await site.rememberedFolder();
       setRemembered(rem?.name ?? null);

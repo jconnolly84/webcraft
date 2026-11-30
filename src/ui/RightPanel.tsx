@@ -166,7 +166,7 @@ function SimpleStyle({ cmp, onChangePicture }: { cmp: Component | undefined; onC
   const bgImg = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(style['background-image'] || '')?.[1] || '';
   const bgPath = bgImg && cssPath ? resolveRef(cssPath, bgImg) : '';
   const deviceNote = ctl.device !== 'desktop' ? `These changes only apply on ${ctl.device === 'mobile' ? 'phone' : 'tablet'}-sized screens.` : '';
-  const name = cmp.getName ? cmp.getName() : cmp.get('tagName');
+  const name = ctl.friendlyName(cmp);
 
   return (
     <div className="simple-style">
