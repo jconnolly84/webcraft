@@ -262,3 +262,16 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .media-file { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .media-preview .hint { color: #d5ddd8; }
 .media-preview code { display: block; margin-top: 4px; color: #ffffff; overflow-wrap: anywhere; }
+
+/* School font picker */
+.font-picker { width: min(640px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.font-filters { display: grid; grid-template-columns: 1fr 180px; gap: 10px; }
+.font-list { flex: 1; min-height: 200px; max-height: calc(100vh - 300px); overflow: auto; border: 1px solid var(--line, #ccd); border-radius: 10px; padding: 4px 8px; }
+.font-list h3 { position: sticky; top: -4px; margin: 0; padding: 8px 4px 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; background: var(--panel); }
+.font-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.font-row:hover, .font-row:focus-visible { background: rgba(31, 77, 54, 0.1); }
+.font-row.current { outline: 2px solid #1f4d36; }
+.font-row .font-sample { font-size: 1.35rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-row small { flex: none; opacity: 0.7; }
+.font-picker .dialog-actions { align-items: center; justify-content: space-between; }
+@media (max-width: 520px) { .font-filters { grid-template-columns: 1fr; } }

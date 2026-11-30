@@ -3,10 +3,11 @@
 
 import { site } from './site';
 import { isHtml, isCss, resolveRef, basename, ext, isAudio, isVideo, PLAYABLE_AUDIO, PLAYABLE_VIDEO } from './paths';
+import { declaredFamilies, firstFamily, SYSTEM_FONTS } from './schoolFonts';
 
 export interface Problem {
   page: string; // file the problem is in
-  kind: 'title' | 'alt' | 'image' | 'link' | 'stylesheet' | 'script' | 'css-url' | 'media';
+  kind: 'title' | 'alt' | 'image' | 'link' | 'stylesheet' | 'script' | 'css-url' | 'media' | 'font';
   message: string;
   fix: string;
   /** What to look for to jump to the problem: an attribute name and its value as written. */
@@ -133,8 +134,30 @@ export function checkSite(): Problem[] {
     while ((m = re.exec(text))) {
       const ref = m[2];
       if (ref.startsWith('data:')) continue;
-      if (!exists(resolveRef(css, ref))) problems.push({ page: css, kind: 'css-url', value: ref,
+      if (exists(resolveRef(css, ref))) continue;
+      if (/\.(ttf|otf|woff2?)$/i.test(ref)) problems.push({ page: css, kind: 'font', value: ref,
+        message: `${css} uses a font file that can't be found: "${ref}".`,
+        fix: 'Select the text, open Style and choose the font again with "Choose a school font": WebCraft copies it into your fonts folder.' + caseHint(resolveRef(css, ref) || '') });
+      else problems.push({ page: css, kind: 'css-url', value: ref,
         message: `${css} uses a file that can't be found: "${ref}".`, fix: 'Paths in a CSS file start from the CSS file\'s own folder, so a picture in images/ is usually "../images/name.png".' + caseHint(resolveRef(css, ref) || '') });
+    }
+  }
+
+  // Fonts used in CSS that are neither on (nearly) every computer nor in the site (@font-face).
+  const sheets = site.paths().filter(isCss);
+  const declared = new Set<string>();
+  for (const f of [...sheets, ...site.pages()]) declaredFamilies(site.readText(f) || '').forEach(n => declared.add(n));
+  for (const css of sheets) {
+    const text = (site.readText(css) || '').replace(/@font-face\s*\{[^}]*\}/gi, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const reported = new Set<string>();
+    for (const m of text.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
+      const fam = firstFamily(m[1]);
+      const key = fam.toLowerCase();
+      if (!fam || fam.includes('(') || SYSTEM_FONTS.has(key) || declared.has(key) || reported.has(key)) continue;
+      reported.add(key);
+      problems.push({ page: css, kind: 'font', value: fam,
+        message: `${css} uses the font "${fam}", but it isn't in your site's fonts folder, so most visitors won't see it.`,
+        fix: 'Select the text, open Style and pick it with "Choose a school font": WebCraft copies the font into your site. Or choose a font every computer has, such as Arial or Georgia.' });
     }
   }
   return problems;

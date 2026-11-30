@@ -6,6 +6,8 @@ import { site } from '../lib/site';
 import { clipboard, copySelected, pasteClipboard, duplicateSelected } from '../editor/clipboard';
 import { Icon } from './icons';
 import { isImage, relativePath, resolveRef } from '../lib/paths';
+import { addSchoolFont, firstFamily, type SchoolFamily } from '../lib/schoolFonts';
+import { FontPicker } from './FontPicker';
 
 export type RightTab = 'add' | 'style' | 'allstyles' | 'settings' | 'layers';
 
@@ -176,6 +178,7 @@ function PasteCard() {
 function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component | undefined; onChangePicture: (c: Component) => void; onChangeMedia: (c: Component) => void }) {
   const [targetSel, setTargetSel] = useState<string>('');
   const [, force] = useState(0);
+  const [picker, setPicker] = useState(false);
   const editor = ctl.editor;
   const wrapper = editor?.getWrapper();
   const targets = cmp ? (cmp === wrapper ? [{ selector: 'body', label: 'The whole page', note: 'Changes the background and text of every page that uses this stylesheet.' }] : ctl.styleTargets(cmp)) : [];
@@ -206,6 +209,22 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
   const bgPath = bgImg && cssPath ? resolveRef(cssPath, bgImg) : '';
   const deviceNote = ctl.device !== 'desktop' ? `These changes only apply on ${ctl.device === 'mobile' ? 'phone' : 'tablet'}-sized screens.` : '';
   const name = ctl.friendlyName(cmp);
+  const fontValue = style['font-family'] || '';
+  const systemFont = FONTS.some(f => f[0] === fontValue);
+  const schoolName = fontValue && !systemFont ? firstFamily(fontValue) : '';
+  const pickSchool = async (f: SchoolFamily) => {
+    setPicker(false);
+    try {
+      const cssPath = ctl.ensureStylesheet();
+      const r = await addSchoolFont(f, cssPath);
+      await site.flush();
+      set('font-family', r.value);
+      ctl.refreshFonts();
+      say(`Font: ${f.family}.${r.added.length ? ` Copied it and its licence into ${r.added[0].split('/').slice(0, 2).join('/')}/` : ''}${r.rulesAdded ? ` and added it to ${cssPath}.` : ''}`);
+    } catch (e) {
+      say(`Could not add the font ${f.family}: ${(e as Error).message}`);
+    }
+  };
 
   return (
     <div className="simple-style">
@@ -223,11 +242,14 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
       <Section title="Text">
         <label className="field" title="The font (typeface) of the text">
           <span>Font</span>
-          <select value={FONTS.some(f => f[0] === (style['font-family'] || '')) ? style['font-family'] || '' : '__c'} onChange={e => e.target.value !== '__c' && set('font-family', e.target.value)}>
+          <select value={systemFont ? fontValue : '__c'} onChange={e => { const v = e.target.value; if (v === '__school') setPicker(true); else if (v !== '__c') set('font-family', v); }}>
             {FONTS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}
-            {!FONTS.some(f => f[0] === (style['font-family'] || '')) && <option value="__c">{style['font-family']}</option>}
+            {!systemFont && <option value="__c">{schoolName || fontValue}</option>}
+            <option value="__school">School fonts…</option>
           </select>
         </label>
+        <button type="button" className="btn-plain wide" onClick={() => setPicker(true)} title="Choose from the school fonts (the same fonts as PhotoCraft and VectorCraft). WebCraft copies the font into your site.">Choose a school font…</button>
+        {picker && <FontPicker current={schoolName} onPick={pickSchool} onClose={() => setPicker(false)} />}
         <Choice label="Size" title="How big the text is" value={style['font-size'] || ''} options={SIZES.map(s => [s, s || 'Not set'])} onChange={v => set('font-size', v)} />
         <ColourField label="Text colour" title="The colour of the text" value={style.color} onChange={v => set('color', v)} />
         <div className="field" title="Line the text up on the left, in the middle or on the right">

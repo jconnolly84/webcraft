@@ -10,6 +10,7 @@ import { splitPage, joinPage, readHead, formatBodyHtml, addStylesheetLink, type 
 import { applyRuleChanges, normMedia, normSelector, selectorsIn, simpleRules, type RuleChange, type StyleMap } from '../lib/cssPatch';
 import { dirname, relativePath, resolveRef, isImage, basename } from '../lib/paths';
 import { registerBlocks, registerMediaTypes } from './blocks';
+import { fontFacesFor } from '../lib/schoolFonts';
 
 export type DeviceId = 'desktop' | 'tablet' | 'mobile';
 
@@ -182,6 +183,23 @@ class EditorController {
       s.textContent = text;
       doc.head.appendChild(s);
     }
+    this.refreshFonts();
+  }
+
+  /** The main stylesheet's @font-face rules in Design view. They are kept out of the editor's
+   *  copy of the stylesheet (see loadPage) because their files are relative to the stylesheet,
+   *  so here they get full addresses. Call again after a font was added. */
+  refreshFonts() {
+    const doc = this.editor?.Canvas.getDocument();
+    if (!doc) return;
+    doc.querySelectorAll('[data-wc-fonts]').forEach(el => el.remove());
+    const fonts = this.cssPath ? fontFacesFor(this.cssPath, site.readText(this.cssPath) || '', SITE_BASE) : '';
+    if (!fonts) return;
+    const s = doc.createElement('style');
+    s.setAttribute('data-wc', '');
+    s.setAttribute('data-wc-fonts', '');
+    s.textContent = fonts;
+    doc.head.appendChild(s);
   }
 
   /** Load (or reload from code) a page into Design view. */
@@ -197,7 +215,8 @@ class EditorController {
     try {
       this.prepareFrame();
       editor.select(undefined as any); // eslint-disable-line @typescript-eslint/no-explicit-any
-      editor.setStyle(this.cssPath ? site.readText(this.cssPath) || '' : '');
+      // @font-face rules are added to the canvas by prepareFrame (with the right file addresses).
+      editor.setStyle(this.cssPath ? (site.readText(this.cssPath) || '').replace(/@font-face\s*\{[^}]*\}/gi, '') : '');
       editor.setComponents(this.parts.body);
       editor.UndoManager.clear();
       this.loadCount++;
@@ -271,7 +290,7 @@ class EditorController {
   }
 
   /** The page's stylesheet; creates css/style.css and links it if the page has none. */
-  private ensureStylesheet(): string {
+  ensureStylesheet(): string {
     if (this.cssPath) return this.cssPath;
     const page = this.pagePath!;
     let path = 'css/style.css';
