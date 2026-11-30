@@ -4,7 +4,7 @@
 //    (relative links, linked CSS/JS, CSS url() backgrounds, fonts and images all work).
 // 2. Offline: the editor itself is cached after the first visit.
 
-const CACHE = 'webcraft-app-v1';
+const CACHE = 'webcraft-app-v2';
 const SCOPE = new URL(self.registration.scope);
 const SITE_PREFIX = SCOPE.pathname + 'site/';
 
@@ -89,7 +89,9 @@ self.addEventListener('fetch', (event) => {
   // The editor itself: network first (so updates arrive), cached copy when offline.
   event.respondWith((async () => {
     try {
-      const res = await fetch(req);
+      // Pages are revalidated every time so a new version of WebCraft arrives straight away.
+      const isPage = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
+      const res = isPage ? await fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req);
       if (res.ok && res.type === 'basic') {
         const cache = await caches.open(CACHE);
         cache.put(req, res.clone());
