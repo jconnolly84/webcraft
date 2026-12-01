@@ -13,7 +13,7 @@ import type { Problem } from './lib/checker';
 import { FileTree } from './ui/FileTree';
 import { RightPanel, type RightTab } from './ui/RightPanel';
 import { CodePane, codeUndo, codeRedo } from './ui/CodePane';
-import { Welcome, HelpPanel, CheckPanel, PictureModal, MediaModal, Tour, addPictureFiles } from './ui/Panels';
+import { Welcome, HelpPanel, CheckPanel, PictureModal, MediaModal, AiCodeModal, Tour, addPictureFiles } from './ui/Panels';
 import { DialogHost, confirmDialog, promptDialog, alertDialog } from './ui/dialogs';
 import { Icon } from './ui/icons';
 
@@ -62,6 +62,7 @@ export default function App() {
   const [tour, setTour] = useState<number | null>(null);
   const [picker, setPicker] = useState<{ cmp: Component; isNew: boolean } | null>(null);
   const [mediaPick, setMediaPick] = useState<{ cmp: Component; isNew: boolean } | null>(null);
+  const [aiPart, setAiPart] = useState<Component | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
@@ -87,6 +88,7 @@ export default function App() {
     ctl.onNotice = notify;
     ctl.onPickImage = (cmp, isNew) => setPicker({ cmp, isNew });
     ctl.onPickMedia = (cmp, isNew) => setMediaPick({ cmp, isNew });
+    ctl.onAiCode = (cmp) => setAiPart(cmp);
     ctl.onOpenPage = (p) => openPage(p);
     (window as unknown as { webcraft: unknown }).webcraft = { site, ctl };
     (async () => {
@@ -441,6 +443,12 @@ export default function App() {
         setMediaPick(null);
         if (o && o.path) ctl.setMedia(cmp, o);
         else if (isNew) { cmp.remove(); ctl.designToCode(); }
+      }} />}
+      {aiPart && <AiCodeModal cmp={aiPart} onClose={(added) => {
+        const cmp = aiPart;
+        setAiPart(null);
+        if (!added && cmp.getClasses().every((c: string) => !/^wc-ai-\d+$/.test(c))) { cmp.remove(); ctl.designToCode(); }
+        else if (added) notify('Code added. Click Preview to test it.');
       }} />}
       {tour !== null && <Tour step={tour} setStep={setTour} />}
       {toast && <div className="toast" role="status" onClick={() => setToast(null)}>{toast}</div>}

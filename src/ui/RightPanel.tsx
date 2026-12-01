@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { isImage, relativePath, resolveRef } from '../lib/paths';
 import { addSchoolFont, firstFamily, type SchoolFamily } from '../lib/schoolFonts';
 import { FontPicker } from './FontPicker';
+import { findPlace, mapUrls, type MapZoom } from '../lib/map';
 
 export type RightTab = 'add' | 'style' | 'allstyles' | 'settings' | 'layers';
 
@@ -72,6 +73,81 @@ function ColourField({ label, value, onChange, title }: { label: string; value: 
   );
 }
 
+/** First part inside c (at any depth) with this tag. (GrapesJS's find() can't see iframes.) */
+function findTag(c: Component, tag: string): Component | undefined {
+  for (const k of c.components().models as Component[]) {
+    if ((k.get('tagName') || '').toLowerCase() === tag) return k;
+    const r = findTag(k, tag);
+    if (r) return r;
+  }
+  return undefined;
+}
+
+/** The nearest part (this one or a parent) with the given class. */
+function boxWith(c: Component, cls: string): Component | null {
+  let x: Component | undefined = c;
+  while (x) { if (x.getClasses?.().includes(cls)) return x; x = x.parent(); }
+  return null;
+}
+
+function MapSettings({ box }: { box: Component }) {
+  const a = box.getAttributes();
+  const [place, setPlace] = useState<string>(a['data-place'] || '');
+  const [zoom, setZoom] = useState<MapZoom>((a['data-zoom'] as MapZoom) || 'street');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { const at = box.getAttributes(); setPlace(at['data-place'] || ''); setZoom((at['data-zoom'] as MapZoom) || 'street'); setMsg(''); }, [box]);
+  const show = async () => {
+    if (!place.trim() || busy) return;
+    setBusy(true); setMsg('Finding it…');
+    try {
+      const p = await findPlace(place);
+      if (!p) { setMsg("We couldn't find that. Check the postcode (for example SW1A 1AA) or type a town name."); return; }
+      const u = mapUrls(p, zoom);
+      box.addAttributes({ 'data-place': p.label, 'data-zoom': zoom });
+      const ifr = findTag(box, 'iframe');
+      if (ifr) { ifr.set?.('src', u.embed); ifr.addAttributes({ src: u.embed, title: `Map of ${p.label}` }); }
+      box.find('a')[0]?.addAttributes({ href: u.link, target: '_blank', rel: 'noopener' });
+      setPlace(p.label);
+      ctl.designToCode();
+      setMsg(`The map now shows ${p.label}.`);
+    } catch { setMsg('Finding a place needs the internet. Try again when you are online.'); } finally { setBusy(false); }
+  };
+  return (
+    <Section title="Map">
+      <label className="field" title="Type a UK postcode, or the name of a town or place">
+        <span>Postcode or place</span>
+        <input value={place} placeholder="e.g. SW1A 1AA" onChange={e => setPlace(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') show(); }} />
+      </label>
+      <label className="field" title="How much of the area around it to show">
+        <span>How close</span>
+        <select value={zoom} onChange={e => setZoom(e.target.value as MapZoom)}>
+          <option value="street">Street</option><option value="area">Local area</option><option value="town">Whole town</option>
+        </select>
+      </label>
+      <button type="button" className="btn-primary wide" disabled={busy || !place.trim()} onClick={show}>Show on the map</button>
+      {msg && <p className="hint" role="status">{msg}</p>}
+      <p className="hint">WebCraft finds the place once, now. Your page then shows the map from OpenStreetMap, even when you open it from your folder (it needs the internet).</p>
+    </Section>
+  );
+}
+
+function GallerySettings({ box, onChangePicture }: { box: Component; onChangePicture: (c: Component) => void }) {
+  const count = box.find('img').length;
+  const addOne = () => {
+    const added = box.append('<img alt="">') as unknown as Component[];
+    const img = Array.isArray(added) ? added[0] : (added as unknown as Component);
+    ctl.designToCode();
+    if (img) onChangePicture(img);
+  };
+  return (
+    <Section title="Gallery">
+      <p className="hint">{count} picture{count === 1 ? '' : 's'}. Double-click a picture to change it, and give each one alt text. On your finished page, clicking a picture shows it big, with Back and Next.</p>
+      <button type="button" className="btn-primary wide" onClick={addOne} title="Add one more picture to this gallery">Add another picture</button>
+    </Section>
+  );
+}
+
 function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Component; onChangePicture: (c: Component) => void; onChangeMedia: (c: Component) => void }) {
   const tag = (cmp.get('tagName') || '').toLowerCase();
   const type = cmp.get('type');
@@ -81,8 +157,20 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
   const [yt, setYt] = useState('');
   useEffect(() => { setAlt(cmp.getAttributes().alt || ''); setHref(cmp.getAttributes().href || ''); }, [cmp]);
 
+  const mapBox = boxWith(cmp, 'map-wrap');
+  const aiBox = boxWith(cmp, 'wc-ai');
+  if (aiBox) return (
+    <Section title="Code from AI">
+      <p className="hint">This part holds code an AI made. Its styles only apply inside it. Test it in Preview.</p>
+      <button type="button" className="btn-primary wide" onClick={() => ctl.onAiCode?.(aiBox)} title="Paste a new version of the code from the AI">Paste new code</button>
+    </Section>
+  );
+  if (mapBox) return <MapSettings box={mapBox} />;
+  const gallery = boxWith(cmp, 'gallery');
+  if (gallery && !(type === 'image' || tag === 'img')) return <GallerySettings box={gallery} onChangePicture={onChangePicture} />;
   if (type === 'image' || tag === 'img') {
     return (
+      <>
       <Section title="Picture">
         <button type="button" className="btn-primary wide" onClick={() => onChangePicture(cmp)} title="Choose a different picture from your images folder">Change picture</button>
         <label className="field" title="Describe the picture for people who can't see it. Screen readers read this out.">
@@ -91,6 +179,8 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
         </label>
         {!alt.trim() && <p className="warn">Add alt text: it is needed for accessibility.</p>}
       </Section>
+      {gallery && <GallerySettings box={gallery} onChangePicture={onChangePicture} />}
+      </>
     );
   }
   if (tag === 'audio' || tag === 'video') {
@@ -128,15 +218,16 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
       </Section>
     );
   }
-  const frame = type === 'video' || tag === 'iframe' ? cmp : cmp.find('iframe')[0];
+  const frame = type === 'video' || tag === 'iframe' ? cmp : findTag(cmp, 'iframe');
   if (frame) {
     const setVideo = (url: string) => {
       setYt(url);
       const m = /(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/.exec(url);
       if (!m) return;
       if (frame.get('type') === 'video') frame.set({ provider: 'ytnc', videoId: m[1] });
-      else frame.addAttributes({ src: `https://www.youtube-nocookie.com/embed/${m[1]}` });
+      else { const src = `https://www.youtube-nocookie.com/embed/${m[1]}`; frame.set?.('src', src); frame.addAttributes({ src, referrerpolicy: 'strict-origin-when-cross-origin' }); }
       ctl.designToCode();
+      ctl.ensureRuntime();
     };
     return (
       <Section title="Video">
@@ -144,7 +235,7 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
           <span>YouTube link</span>
           <input value={yt} placeholder="https://www.youtube.com/watch?v=…" onChange={e => setVideo(e.target.value)} />
         </label>
-        <p className="hint">The video plays in Preview when you are online.</p>
+        <p className="hint">The video plays in Preview when you are online. Opened from your folder, it shows the video's picture, which opens it on YouTube.</p>
       </Section>
     );
   }

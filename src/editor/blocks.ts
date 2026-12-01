@@ -5,6 +5,7 @@
 import type { Editor } from 'grapesjs';
 import { BLOCK_CSS } from '../lib/templates';
 import { simpleRules } from '../lib/cssPatch';
+import { MAP_BLOCK_HTML, MAP_CSS, GALLERY_HTML, GALLERY_CSS } from '../lib/map';
 
 const ic = (body: string) => `<svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
@@ -15,7 +16,7 @@ function cssFor(...selectors: string[]): string {
     .join('\n');
 }
 
-export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-two', 'wc-three', 'wc-card', 'wc-audio', 'wc-video-file', 'wc-video', 'wc-form', 'wc-divider', 'wc-footer'];
+export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-two', 'wc-three', 'wc-card', 'wc-audio', 'wc-video-file', 'wc-video', 'wc-map', 'wc-gallery', 'wc-form', 'wc-ai', 'wc-divider', 'wc-footer'];
 
 /** CSS added (only if missing) the first time a sound or video player is added. */
 const MEDIA_CSS = `audio { display: block; width: 100%; max-width: 480px; }
@@ -62,8 +63,14 @@ export function registerBlocks(editor: Editor) {
   add('wc-video-file', 'Video file', '<rect x="5" y="10" width="38" height="28" rx="3"/><path d="M5 17h38M5 31h38M12 10v7M20 10v7M28 10v7M36 10v7M12 31v7M20 31v7M28 31v7M36 31v7"/>',
     { type: 'wc-video-file' }, MEDIA_CSS, { title: 'Add a video player for your own MP4 or WebM video. Drag it onto your page or click to add it' });
   add('wc-video', 'Video (YouTube)', '<rect x="5" y="10" width="38" height="28" rx="6"/><path d="M20 18l10 6-10 6z" fill="currentColor"/>',
-    '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Video" allowfullscreen></iframe></div>', cssFor('.video-wrap'),
-    { title: 'Drag onto your page, then paste a YouTube link in Style' });
+    '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Video" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>', cssFor('.video-wrap'),
+    { title: 'Drag onto your page, then paste a YouTube link in Style', wcRuntime: true });
+  add('wc-map', 'Map', '<path d="M24 42s13-12 13-23a13 13 0 0 0-26 0c0 11 13 23 13 23z"/><circle cx="24" cy="19" r="5"/>',
+    MAP_BLOCK_HTML, MAP_CSS, { title: 'Add a map. Then type a postcode in Style to show your place' });
+  add('wc-gallery', 'Gallery', '<rect x="5" y="8" width="16" height="14" rx="2"/><rect x="27" y="8" width="16" height="14" rx="2"/><rect x="5" y="27" width="16" height="14" rx="2"/><rect x="27" y="27" width="16" height="14" rx="2"/>',
+    GALLERY_HTML, GALLERY_CSS, { title: 'Add a gallery: a grid of pictures that open big when clicked', wcRuntime: true });
+  add('wc-ai', 'Add code (from AI)', '<path d="M17 14l-9 10 9 10M31 14l9 10-9 10"/><path d="M26 10l-4 28"/>',
+    '<div class="wc-ai"><p>Code from AI goes here.</p></div>', '', { title: 'Paste code an AI made for you (for example a quiz). WebCraft tidies it so it works inside your page' });
   add('wc-form', 'Form', '<rect x="8" y="8" width="32" height="8" rx="2"/><rect x="8" y="20" width="32" height="8" rx="2"/><rect x="8" y="32" width="14" height="8" rx="4"/>',
     '<form class="contact-form"><label for="your-name">Your name</label><input id="your-name" name="name" type="text"><label for="your-email">Your email</label><input id="your-email" name="email" type="email"><label for="your-message">Message</label><textarea id="your-message" name="message" rows="4"></textarea><button class="btn" type="submit">Send</button></form>',
     cssFor('.contact-form', '.btn'));

@@ -11,6 +11,8 @@ import { applyRuleChanges, normMedia, normSelector, selectorsIn, simpleRules, ty
 import { dirname, relativePath, resolveRef, isImage, basename } from '../lib/paths';
 import { registerBlocks, registerMediaTypes } from './blocks';
 import { fontFacesFor } from '../lib/schoolFonts';
+import { RUNTIME_JS, RUNTIME_PATH, RUNTIME_VERSION, addRuntimeScript } from '../lib/runtime';
+import { cleanAiCode, wrapJs, type AiCleanResult } from '../lib/aiClean';
 
 export type DeviceId = 'desktop' | 'tablet' | 'mobile';
 
@@ -42,6 +44,8 @@ class EditorController {
   onNotice: ((msg: string) => void) | null = null;
   /** Set by the UI: called when a sound or video file needs choosing. */
   onPickMedia: ((cmp: Component, isNew: boolean) => void) | null = null;
+  /** Set by the UI: called when an "Add code (from AI)" part needs its code pasted. */
+  onAiCode: ((cmp: Component) => void) | null = null;
   /** True while Design view is on screen (keyboard copy/paste only works then). */
   designVisible = true;
   /** Goes up by one each time a page is (re)loaded into Design view (which clears GrapesJS's undo list). */
@@ -303,6 +307,66 @@ class EditorController {
     return path;
   }
 
+  /** Writes js/webcraft.js (YouTube when opened from a folder, gallery viewer) and links it
+   *  from this page. Used by the YouTube, Gallery and other parts that need it. */
+  ensureRuntime() {
+    const page = this.pagePath;
+    if (!page) return;
+    const cur = site.readText(RUNTIME_PATH);
+    if (cur === undefined || (cur.includes('Made by WebCraft') && !cur.includes(RUNTIME_VERSION))) site.write(RUNTIME_PATH, RUNTIME_JS);
+    const html = site.readText(page) || '';
+    const next = addRuntimeScript(html, relativePath(page, RUNTIME_PATH));
+    if (next !== html) { site.write(page, next); this.parts = splitPage(next); }
+  }
+
+  /** "Add code (from AI)": tidy the pasted code and put it into the part. The part gets its own class
+   *  (wc-ai-N); its styles go to css/ai-part-N.css (limited to the part) and its script to js/ai-part-N.js. */
+  addAiCode(cmp: Component, text: string, keepExternal: boolean): AiCleanResult | null {
+    const page = this.pagePath;
+    if (!page) return null;
+    let n = 1;
+    const pageText = site.readText(page) || '';
+    const used = (k: number) => site.has(`css/ai-part-${k}.css`) || site.has(`js/ai-part-${k}.js`) || new RegExp(`wc-ai-${k}(?![0-9])`).test(pageText);
+    const old = (cmp.getClasses() as string[]).map(c => /^wc-ai-(\d+)$/.exec(c)).find(Boolean);
+    if (old) n = Number(old[1]); else while (used(n)) n++;
+    const scope = `.wc-ai-${n}`;
+    const r = cleanAiCode(text, scope, keepExternal);
+    if (!r.html && !r.js) return r;
+    if (!old) cmp.addClass(`wc-ai-${n}`);
+    cmp.components(r.html || '<p></p>');
+    let html = site.readText(page) || '';
+    const cssFile = `css/ai-part-${n}.css`, jsFile = `js/ai-part-${n}.js`;
+    if (r.css.trim()) {
+      site.write(cssFile, `/* Styles for the code from AI in part ${scope}, tidied by WebCraft. They only apply inside that part. */
+${r.css}`);
+      const href = relativePath(page, cssFile);
+      if (!html.includes(href)) html = addStylesheetLink(html, href);
+    }
+    if (r.js.trim()) {
+      site.write(jsFile, wrapJs(r.js, scope, r.html));
+      const src = relativePath(page, jsFile);
+      if (!html.includes(src)) {
+        const tag = `  <script src="${src}" defer></script>
+`;
+        const i = html.search(/<\/head\s*>/i);
+        html = i >= 0 ? html.slice(0, i) + tag + html.slice(i) : tag + html;
+      }
+    }
+    if (keepExternal) {
+      for (const e of r.externals) {
+        if (html.includes(e)) continue;
+        const tag = /\.css(\?|$)/i.test(e) ? `  <link rel="stylesheet" href="${e}">
+` : `  <script src="${e}"></script>
+`;
+        const i = html.search(/<\/head\s*>/i);
+        html = i >= 0 ? html.slice(0, i) + tag + html.slice(i) : tag + html;
+      }
+    }
+    if (html !== site.readText(page)) { site.write(page, html); this.parts = splitPage(html); }
+    this.designToCode();
+    return r;
+  }
+
   private snapshot(): Map<string, Snap> {
     const map = new Map<string, Snap>();
     const editor = this.editor;
@@ -360,7 +424,10 @@ class EditorController {
   /** New parts go after the selected part; a player inside its caption <figure> counts as the figure. */
   insertAnchor(sel: Component | undefined): Component | undefined {
     const p = sel?.parent();
-    if (sel && p && (p.get('tagName') || '').toLowerCase() === 'figure' && /^(audio|video|img|figcaption)$/i.test(sel.get('tagName') || '')) return p;
+    if (sel && p && (p.get('tagName') || '').toLowerCase() === 'figure' && /^(audio|video|img|iframe|figcaption)$/i.test(sel.get('tagName') || '')) return p;
+    if (sel && p && (p.getClasses?.() || []).includes('gallery')) return p; // never add parts inside a gallery
+    const ai = sel?.closest?.('.wc-ai');
+    if (ai) return ai; // or inside code from AI
     return sel;
   }
 
@@ -374,8 +441,18 @@ class EditorController {
         this.editor.Css.setRule(selector, style);
       }
     }
+    if (block?.get?.('wcRuntime')) this.ensureRuntime();
     if (cmp && (cmp.get('type') === 'wc-audio' || cmp.get('type') === 'wc-video-file')) {
       if (this.onPickMedia) this.onPickMedia(cmp, true);
+    } else if (cmp && block?.get?.('id') === 'wc-gallery') {
+      const img = cmp.find('img')[0];
+      if (img && this.onPickImage) this.onPickImage(img, true);
+    } else if (cmp && block?.get?.('id') === 'wc-ai') {
+      this.editor?.select(cmp);
+      this.onAiCode?.(cmp);
+    } else if (cmp && block?.get?.('id') === 'wc-map') {
+      this.editor?.select(cmp);
+      this.onNotice?.('Map added. Type your postcode in Style, then click “Show on the map”.');
     } else if (cmp && (cmp.get('type') === 'image' || block?.get?.('id') === 'wc-image')) {
       const img = cmp.get('type') === 'image' ? cmp : cmp.find('img')[0];
       if (img && this.onPickImage) this.onPickImage(img, true);

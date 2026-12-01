@@ -6,7 +6,8 @@ import { canUseFolders, site } from '../lib/site';
 import { checkSite, type Problem } from '../lib/checker';
 import { isImage, slug, ext, PLAYABLE_AUDIO, PLAYABLE_VIDEO } from '../lib/paths';
 import { BIG_MEDIA } from '../lib/checker';
-import type { MediaOptions } from '../editor/controller';
+import { ctl, type MediaOptions } from '../editor/controller';
+import type { AiCleanResult } from '../lib/aiClean';
 import { Icon } from './icons';
 
 // ---------- Welcome ----------
@@ -82,6 +83,10 @@ const HOWTOS: [string, string[]][] = [
   ['Add a picture', ['Click “Add picture” in My site to copy a picture into your images folder.', 'Drag “Image” from Add onto your page and choose the picture.', 'Type alt text that describes the picture.']],
   ['Copy a part to another page', ['Right-click the part you want (e.g. a styled button) and choose Copy. You can also press Ctrl+C, or click Copy at the top of Style.', 'Open the other page in My site. Right-click the part it should go after and choose Paste (or press Ctrl+V).', 'Its styles (and any pictures it needs) come with it, so it looks the same. Undo takes all of it away again, even after you open another page.', 'Duplicate makes a second copy just after it on the same page.']],
   ['Use the right-click menu', ['Right-click any part of your page in Design view (or in Page parts) to Copy, Paste, Duplicate or Delete it.', '“Select parent” picks the part around it, e.g. the whole navigation bar instead of one link.', 'Greyed-out choices can’t be used yet (Paste needs something copied first).', 'Keyboard: click a part, then press Shift+F10 or the menu key. Use the arrow keys and Enter; Esc closes the menu.']],
+  ['Add a YouTube video', ['Drag “Video (YouTube)” from Add onto your page.', 'Copy the video’s address from YouTube and paste it into “YouTube link” in Style.', 'Online (and in Preview) the video plays in your page. Opened straight from your folder, YouTube won’t play inside a page, so it shows the video’s picture with a play button that opens it on YouTube. That is expected.']],
+  ['Add a map', ['Drag “Map” from Add onto your page (e.g. your Find us page).', 'In Style, type a UK postcode (or a town or place) into “Postcode or place” and pick “How close”.', 'Click “Show on the map”. WebCraft finds the place once, now; your page then shows an OpenStreetMap map with a marker, even when opened from your folder (it needs the internet).']],
+  ['Add an image gallery', ['Drag “Gallery” from Add onto your page and choose the first picture.', 'Double-click each picture to change it, and give every picture alt text.', 'Select the gallery and click “Add another picture” in Style for more.', 'In Preview (and your finished site) click a picture to see it big. Back and Next move through them; Esc closes.']],
+  ['Add code (from AI)', ['Ask an AI for one part of a page (e.g. a quiz) with HTML, CSS and JavaScript together and no links to other websites. Never share personal details with an AI.', 'Drag “Add code (from AI)” from Add onto your page, paste the AI’s answer into the box and click “Tidy and add”.', 'Read “What I tidied”: WebCraft removes chat text and the page wrapper, keeps the styles inside this part only and moves the script into its own file.', 'Test it in Preview (scripts don’t run in Design view). Say in your project that you used AI.']],
   ['Add a sound (audio)', ['Drag “Audio” from Add onto your page (or click it).', 'Pick a sound from your site, or “Add a file from my computer” (MP3 is best; WAV and OGG work too). It is copied into your audio folder.', 'Press ▶ on the player to listen. To change it later, select it and click “Change file or options” in Style.']],
   ['Add a video file', ['Drag “Video file” from Add onto your page (or click it).', 'Pick a video from your site, or “Add a file from my computer” (MP4 is best; WebM works too). It is copied into your video folder.', 'Choose a width, a cover picture and a caption if you like. Press ▶ to play it, and drag the bar to jump to any point.', 'Keep videos short: Check my site warns about files over 50 MB. For YouTube videos use “Video (YouTube)”.']],
   ['Change colours and fonts', ['Click the part you want to change.', 'Open Style. Choose what to change: one part, a class, or all parts of that kind.', 'Pick a colour, font or size. Your stylesheet (css/style.css) is updated for you.']],
@@ -320,6 +325,51 @@ export function MediaModal({ kind, isNew, initial, onDone }: MediaProps) {
           <button type="submit" className="btn-primary" disabled={!o.path}>Use this {word}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+// ---------- Add code (from AI) ----------
+
+export function AiCodeModal({ cmp, onClose }: { cmp: Component; onClose: (added: boolean) => void }) {
+  const [text, setText] = useState('');
+  const [keep, setKeep] = useState(false);
+  const [result, setResult] = useState<AiCleanResult | null>(null);
+  const tidy = () => {
+    const r = ctl.addAiCode(cmp, text, keep);
+    setResult(r);
+  };
+  const worked = !!result && (!!result.html || !!result.js);
+  return (
+    <div className="modal-backdrop">
+      <div className="modal picture-modal ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+        <h2 id="ai-title">Add code (from AI)</h2>
+        {!worked && (
+          <>
+            <p className="hint">Ask an AI for one part of a page (for example a quiz) with the HTML, CSS and JavaScript together and no links to other websites. Copy its whole answer and paste it here. WebCraft tidies it so it works inside your page and can't break the rest of your site.</p>
+            <label className="field"><span>Paste the code here</span>
+              <textarea className="ai-paste" rows={12} value={text} onChange={e => setText(e.target.value)} spellCheck={false} placeholder="Paste the AI's answer here (the code box, or the whole answer)" autoFocus />
+            </label>
+            <label className="check" title="Only if the code really needs a library from the internet. Your site will then need the internet to work."><input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} /> Keep links to code on the internet (not recommended)</label>
+            {result && <p className="warn" role="alert">{result.problems.join(' ') || 'There was no code to add.'}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="btn-plain" onClick={() => onClose(false)}>Cancel</button>
+              <button type="button" className="btn-primary" disabled={!text.trim()} onClick={tidy}>Tidy and add</button>
+            </div>
+          </>
+        )}
+        {worked && result && (
+          <>
+            <h3>What I tidied</h3>
+            {result.tidied.length ? <ul className="ai-list">{result.tidied.map((t, i) => <li key={i}>{t}</li>)}</ul> : <p className="hint">Nothing needed tidying.</p>}
+            {result.problems.length > 0 && (<><h3>Please check</h3><ul className="ai-list warn">{result.problems.map((t, i) => <li key={i}>{t}</li>)}</ul></>)}
+            <p className="hint">Now click Preview and test it: try every button and answer. Scripts from AI run in Preview and on your finished site, not in Design view.</p>
+            <div className="dialog-actions">
+              <button type="button" className="btn-primary" onClick={() => onClose(true)} autoFocus>Done</button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
