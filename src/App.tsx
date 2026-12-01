@@ -18,6 +18,7 @@ import { Welcome, HelpPanel, CheckPanel, PictureModal, MediaModal, AiCodeModal, 
 import { DialogHost, confirmDialog, promptDialog, alertDialog } from './ui/dialogs';
 import { Icon } from './ui/icons';
 import { useZipDrop, DropHint } from './ui/zipDrop';
+import { usePanelWidths, PanelHandle } from './ui/panelResize';
 
 type View = 'design' | 'split' | 'code';
 
@@ -70,6 +71,8 @@ export default function App() {
   const [editorReady, setEditorReady] = useState(false);
   const [split, setSplit] = useState(50);
   const [wrap, setWrap] = useStored<boolean>('webcraft.wrap', true);
+  const panels = usePanelWidths();
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const lastFocus = useRef<'design' | 'code'>('design');
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -148,7 +151,7 @@ export default function App() {
   useEffect(() => { ctl.designVisible = view !== 'code'; }, [view]);
 
   // Re-measure the canvas when the layout changes.
-  useEffect(() => { window.setTimeout(() => ctl.editor?.refresh(), 50); }, [view, more, split, help, check]);
+  useEffect(() => { window.setTimeout(() => ctl.editor?.refresh(), 50); }, [view, more, split, help, check, panels.widths]);
 
   // ---------- opening ----------
   function afterOpen(prefer?: string) {
@@ -425,12 +428,14 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className="workspace" ref={workspaceRef} style={panels.style}>
         {site.isOpen ? (
           <FileTree currentPage={page} activeFile={view !== 'design' ? activeCode : null} onOpen={openFile} onNewPage={newPage} onNewFolder={newFolder} onAddPicture={addPicture} onDelete={deleteFile} onDropFiles={onDropFiles} />
         ) : <EmptyLeft onOpen={() => setWelcome(true)} onDropFiles={onDropFiles} />}
 
         <main className={'center view-' + view} ref={mainRef} style={view === 'split' ? { gridTemplateColumns: `${split}% 8px 1fr` } : undefined}>
+          <PanelHandle side="left" workspace={() => workspaceRef.current} onChange={panels.set} />
+          <PanelHandle side="right" workspace={() => workspaceRef.current} onChange={panels.set} />
           <div className="code-col" hidden={!showCode}>
             <CodePane files={codeFiles} active={activeCode && codeFiles.includes(activeCode) ? activeCode : page} setActive={setActiveCode}
               onClose={(p) => { setExtraFiles(f => f.filter(x => x !== p)); if (activeCode === p) setActiveCode(page); }}

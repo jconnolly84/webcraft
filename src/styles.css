@@ -82,7 +82,7 @@ a { color: var(--accent); }
 .part-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
 /* ---------- workspace ---------- */
-.workspace { display: grid; grid-template-columns: 240px 1fr 310px; min-height: 0; position: relative; }
+.workspace { display: grid; grid-template-columns: var(--left-w, 240px) 1fr var(--right-w, 310px); min-height: 0; position: relative; }
 .left-panel, .right-panel { background: var(--panel); min-height: 0; overflow: auto; }
 .left-panel { border-right: 1px solid var(--line); padding: 10px; }
 .right-panel { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
@@ -104,7 +104,14 @@ a { color: var(--accent); }
 .file-del:hover { color: var(--danger); background: var(--panel); }
 
 /* ---------- centre ---------- */
-.center { display: grid; grid-template-columns: 1fr; min-height: 0; min-width: 0; background: var(--canvas-bg); }
+.center { display: grid; grid-template-columns: 1fr; min-height: 0; min-width: 0; background: var(--canvas-bg); position: relative; }
+/* Drag handles to resize My site / Add and Style (see ui/panelResize.tsx). */
+.panel-handle { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 20; cursor: col-resize; touch-action: none; }
+.panel-handle-left { left: -4px; }
+.panel-handle-right { right: -4px; }
+.panel-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 3px; background: transparent; transition: background .15s; }
+.panel-handle:hover::after, .panel-handle:focus-visible::after, body.dragging .panel-handle::after { background: var(--accent); }
+.panel-handle:focus-visible { outline: none; }
 .center.view-split { grid-template-columns: 50% 8px 1fr; }
 .code-col, .design-col { min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .design-caption { padding: 4px 10px; font-size: 13px; color: var(--muted); background: var(--panel-2); border-bottom: 1px solid var(--line); }
@@ -236,11 +243,12 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .credits { padding: 3px 12px; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
 
 @media (max-width: 1100px) {
-  .workspace { grid-template-columns: 200px 1fr 280px; }
+  .workspace { grid-template-columns: var(--left-w, 200px) 1fr var(--right-w, 280px); }
   .tb-icon span { display: none; }
 }
 @media (max-width: 800px) {
   .workspace { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; overflow: auto; }
+  .panel-handle { display: none; }
   .welcome-choices { grid-template-columns: 1fr; }
   .choice { min-height: 0; }
 }
