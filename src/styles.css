@@ -142,6 +142,9 @@ a { color: var(--accent); }
 .tab-body { padding: 10px; overflow: auto; flex: 1; min-height: 0; }
 .hint { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
 .warn { color: var(--warn); font-weight: 600; font-size: 13px; margin: 4px 0; }
+/* The right panel matches My site: WebCraft's own panel colours instead of GrapesJS's dark theme (#444). */
+.right-panel .gjs-one-bg { background-color: var(--panel) !important; }
+.right-panel .gjs-two-color { color: var(--text) !important; }
 .blocks .gjs-blocks-c { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
 .blocks .gjs-block-category { border: 0 !important; }
 .blocks .gjs-block-category .gjs-title { background: transparent !important; color: var(--muted) !important; border: 0 !important; font-size: 13px; padding: 8px 2px !important; }
