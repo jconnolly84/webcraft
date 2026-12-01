@@ -25,6 +25,13 @@ export function splitPage(html: string): PageParts {
     inner = html.slice(open.index + open[0].length, end);
     after = html.slice(end);
   }
+  // Parts written after </body> (e.g. a <footer> before </html>) are shown by browsers at the end
+  // of the body, so Design view shows (and keeps) them there too.
+  const late = /^(<\/body\s*>)([\s\S]*?)(<\/html\s*>[\s\S]*)?$/i.exec(after);
+  if (late && /<(?!!--)[a-z]/i.test(late[2].replace(/<!--[\s\S]*?-->/g, '').replace(SCRIPT_RE, ''))) {
+    inner = inner.replace(/\s*$/, '\n') + late[2].trim();
+    after = late[1] + '\n' + (late[3] || '');
+  }
   const scripts: string[] = [];
   const body = inner.replace(SCRIPT_RE, (m) => { scripts.push(m.trim()); return ''; });
   return { before, body, scripts, after };
@@ -47,19 +54,21 @@ export interface HeadInfo {
   externalStyles: string[];
   /** <style> blocks in the head. */
   inlineStyles: string[];
+  /** Every stylesheet in the order the browser applies it (local = site path, external = address, inline = CSS text). */
+  order: { kind: 'local' | 'external' | 'inline'; value: string }[];
 }
 
 export function readHead(pagePath: string, html: string): HeadInfo {
   const head = splitPage(html).before;
   const doc = new DOMParser().parseFromString(head + '</body></html>', 'text/html');
-  const info: HeadInfo = { title: doc.querySelector('title')?.textContent ?? null, stylesheets: [], externalStyles: [], inlineStyles: [] };
-  doc.querySelectorAll('link[rel~="stylesheet" i]').forEach((l) => {
+  const info: HeadInfo = { title: doc.querySelector('title')?.textContent ?? null, stylesheets: [], externalStyles: [], inlineStyles: [], order: [] };
+  doc.querySelectorAll('link[rel~="stylesheet" i], style').forEach((l) => {
+    if (l.tagName === 'STYLE') { info.inlineStyles.push(l.textContent || ''); info.order.push({ kind: 'inline', value: l.textContent || '' }); return; }
     const href = l.getAttribute('href') || '';
     const p = resolveRef(pagePath, href);
-    if (p && isCss(p)) info.stylesheets.push(p);
-    else if (!p && /^(https?:)?\/\//i.test(href)) info.externalStyles.push(href);
+    if (p && isCss(p)) { info.stylesheets.push(p); info.order.push({ kind: 'local', value: p }); }
+    else if (!p && /^(https?:)?\/\//i.test(href)) { info.externalStyles.push(href); info.order.push({ kind: 'external', value: href }); }
   });
-  doc.querySelectorAll('style').forEach((s) => info.inlineStyles.push(s.textContent || ''));
   return info;
 }
 

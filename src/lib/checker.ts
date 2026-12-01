@@ -55,12 +55,30 @@ function mediaChecks(page: string, src: string, path: string, what: string, prob
     message: `${path} is a large WAV file (${Math.round(size / MB)} MB).`, fix: 'Save it as an MP3: it sounds the same and is about ten times smaller.' });
 }
 
+/** Addresses starting with "/" (from the top of the web address) only work when the site is at the
+ *  very top of its address, and not in Preview. Reported once per address per page. */
+function rootTips(page: string, doc: Document, problems: Problem[]) {
+  const done = new Set<string>();
+  doc.querySelectorAll('[src], [href], [poster]').forEach(el => {
+    for (const attr of ['src', 'href', 'poster'] as const) {
+      const v = el.getAttribute(attr) || '';
+      if (!v.startsWith('/') || v.startsWith('//') || done.has(v) || el.tagName === 'BASE') continue;
+      done.add(v);
+      const fixed = (page.includes('/') ? '../'.repeat(page.split('/').length - 1) : '') + v.slice(1);
+      problems.push({ page, kind: el.tagName === 'A' ? 'link' : el.tagName === 'LINK' ? 'stylesheet' : el.tagName === 'SCRIPT' ? 'script' : 'image', attr: attr === 'href' ? 'href' : 'src', value: v,
+        message: `"${v}" on ${page} starts with "/".`,
+        fix: `An address starting with "/" only works when your site is at the very top of its web address, and not in Preview. Remove the first "/": write "${fixed}".` });
+    }
+  });
+}
+
 export function checkSite(): Problem[] {
   const problems: Problem[] = [];
   const seen = new Set<string>();
   for (const page of site.pages()) {
     const html = site.readText(page) || '';
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    rootTips(page, doc, problems);
     const title = doc.querySelector('title')?.textContent?.trim();
     if (!title) problems.push({ page, kind: 'title', message: `${page} has no page title.`, fix: 'Add a <title> in the <head> (Code view). It shows on the browser tab and in search results.' });
 

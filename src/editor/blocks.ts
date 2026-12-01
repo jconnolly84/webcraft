@@ -28,6 +28,12 @@ video { display: block; max-width: 100%; height: auto; }
  *  player with controls, so they play and seek in Design view too. */
 export function registerMediaTypes(editor: Editor) {
   const dc = editor.Components;
+  // The space a line break between two tags makes in a browser (see keepSpaces in controller.ts).
+  dc.addType('wc-space', {
+    extend: 'textnode',
+    isComponent: (el: HTMLElement) => (el.tagName === 'WC-SPACE' ? { type: 'wc-space', content: ' ' } : false),
+    model: { defaults: { content: ' ', layerable: false, selectable: false, hoverable: false, draggable: false, copyable: false } },
+  });
   const media = (type: string, tag: 'audio' | 'video') => dc.addType(type, {
     isComponent: (el: HTMLElement) => (el.tagName === tag.toUpperCase() ? { type } : false),
     model: { defaults: { tagName: tag, droppable: false, attributes: { controls: true }, traits: [] } },

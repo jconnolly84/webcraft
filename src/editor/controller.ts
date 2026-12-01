@@ -13,6 +13,7 @@ import { registerBlocks, registerMediaTypes } from './blocks';
 import { fontFacesFor } from '../lib/schoolFonts';
 import { RUNTIME_JS, RUNTIME_PATH, RUNTIME_VERSION, addRuntimeScript } from '../lib/runtime';
 import { cleanAiCode, wrapJs, type AiCleanResult } from '../lib/aiClean';
+import { COMPUTER_WIDTH, needsComputerWidth } from '../lib/mediaFit';
 
 export type DeviceId = 'desktop' | 'tablet' | 'mobile';
 
@@ -38,6 +39,8 @@ class EditorController {
   pagePath: string | null = null;
   cssPath: string | null = null;
   device: DeviceId = 'desktop';
+  /** True when Computer view shows the page at computer width, zoomed out (see fitComputer). */
+  zoomed = false;
   swReady = false;
   /** Set by the UI: called when a picture needs choosing (new image, or double-click on one). */
   onPickImage: ((cmp: Component, isNew: boolean) => void) | null = null;
@@ -95,10 +98,16 @@ class EditorController {
           { id: 'desktop', name: 'Computer', width: '' },
           { id: 'tablet', name: 'Tablet', width: '768px', widthMedia: '768px' },
           { id: 'mobile', name: 'Phone', width: '375px', widthMedia: '480px' },
+          // Computer view at computer width, zoomed out to fit (see fitComputer). Not a button.
+          { id: 'desktop-wide', name: 'Computer', width: `${COMPUTER_WIDTH}px` },
         ],
       },
-      canvas: { notTextable: [], frameContent: '' },
+      // frameStyle '': GrapesJS's own frame styles (white body background, thin scrollbars) would
+      // override the site's styles, so Design view would not look like the real browser.
+      canvas: { notTextable: [], frameContent: '', frameStyle: '' },
       undoManager: { trackSelection: false },
+      // 'wc-space' counts as text for the "is this box all text?" test, but isn't a text node (see keepSpaces).
+      parser: { textTypes: ['text', 'textnode', 'comment', 'wc-space'] },
       richTextEditor: { actions: ['bold', 'italic', 'underline', 'link'] },
     } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
     this.editor = editor;
@@ -124,6 +133,9 @@ class EditorController {
     // Point the frame at a real page in scope; GrapesJS re-renders into it when it loads.
     editor.on('load', () => { if (!this.useControlledFrame()) { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); } });
     editor.on('canvas:frame:load:body', () => { if (this.frameMoved) { this.prepareFrame(); if (this.pagePath) this.loadPage(this.pagePath); this.emit(); } });
+    // The canvas changes size with the window and the side panels.
+    let fitQueued = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(fitQueued); fitQueued = requestAnimationFrame(() => this.fitComputer()); }).observe(container);
     return editor;
   }
 
@@ -167,27 +179,145 @@ class EditorController {
     const html = site.readText(this.pagePath) || '';
     const head = readHead(this.pagePath, html);
     const stamp = Date.now();
-    for (const css of head.stylesheets.slice(1)) {
-      const l = doc.createElement('link');
-      l.rel = 'stylesheet';
-      l.setAttribute('data-wc', '');
-      l.href = SITE_BASE + css.split('/').map(encodeURIComponent).join('/') + '?v=' + stamp;
-      doc.head.appendChild(l);
-    }
-    for (const href of head.externalStyles) {
-      const l = doc.createElement('link');
-      l.rel = 'stylesheet';
-      l.setAttribute('data-wc', '');
-      l.href = href;
-      doc.head.appendChild(l);
-    }
-    for (const text of head.inlineStyles) {
+    // Stylesheets go in the same order as in the page. The main stylesheet is shown by GrapesJS
+    // (its rules sit in the canvas body), so sheets the page lists after it go at the end of the body.
+    const mainAt = this.cssPath ? head.order.findIndex(o => o.kind === 'local' && o.value === this.cssPath) : -1;
+    const late: HTMLElement[] = [];
+    const place = (el: HTMLElement, isLate: boolean) => { el.setAttribute('data-wc', ''); if (isLate) late.push(el); else doc.head.appendChild(el); };
+    head.order.forEach((o, i) => {
+      if (i === mainAt) return;
+      const isLate = mainAt >= 0 && i > mainAt;
+      let el: HTMLElement;
+      if (o.kind === 'inline') {
+        el = doc.createElement('style');
+        el.textContent = o.value;
+      } else {
+        if (o.kind === 'local' && !site.has(o.value)) return;
+        const l = doc.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = o.kind === 'local' ? SITE_BASE + o.value.split('/').map(encodeURIComponent).join('/') + '?v=' + stamp : o.value;
+        el = l;
+      }
+      place(el, isLate);
+      // Rules written for "body > ..." need the same help as the main stylesheet's (see refreshShim).
+      const css = o.kind === 'inline' ? o.value : o.kind === 'local' ? site.readText(o.value) || '' : '';
+      const extra = css ? bodyChildShim(css) : '';
+      if (extra) { const s = doc.createElement('style'); s.textContent = extra; place(s, isLate); }
+    });
+    // @import lines in the main stylesheet (often Google Fonts) are not kept by GrapesJS.
+    const imports = this.cssPath ? mainImports(this.cssPath, site.readText(this.cssPath) || '') : '';
+    if (imports) {
       const s = doc.createElement('style');
-      s.setAttribute('data-wc', '');
-      s.textContent = text;
-      doc.head.appendChild(s);
+      s.textContent = imports;
+      place(s, false);
     }
+    const shim = doc.createElement('style');
+    shim.setAttribute('data-wc-shim', '');
+    place(shim, false);
+    // <style>/<link> inside a hidden <div> still apply; the div keeps the late ones together at the
+    // end of the body, after GrapesJS's copy of the main stylesheet.
+    const tail = doc.createElement('div');
+    tail.setAttribute('data-wc', '');
+    tail.setAttribute('data-wc-late', '');
+    tail.hidden = true;
+    const tailShim = doc.createElement('style');
+    tailShim.setAttribute('data-wc-shim-main', '');
+    tail.appendChild(tailShim);
+    late.forEach(el => tail.appendChild(el));
+    doc.body.appendChild(tail);
+    this.watchFrame(doc);
     this.refreshFonts();
+    this.refreshShim();
+  }
+
+  /** Design view helpers that keep the canvas looking like the real browser:
+   *  - GrapesJS puts the page inside an extra <div> (the "wrapper"), so rules for "body > header"
+   *    get a copy that also matches inside it, and when the page's body is a flex or grid box
+   *    the wrapper is made invisible to layout (display: contents);
+   *  - the wrapper's padding from GrapesJS stops margins working like in a browser. */
+  refreshShim() {
+    const doc = this.editor?.Canvas.getDocument();
+    const el = doc?.querySelector('style[data-wc-shim]');
+    if (!doc || !el) return;
+    const W = '[data-gjs-type="wrapper"]';
+    let css = `body > ${W} { padding-top: 0; }\n`;
+    const body = doc.body;
+    const wrapper = body.querySelector(`:scope > ${W}`) as HTMLElement | null;
+    if (wrapper) {
+      const keep = wrapper.style.display;
+      wrapper.style.display = 'none'; // the body's own display, without the wrapper's
+      const d = doc.defaultView!.getComputedStyle(body).display;
+      wrapper.style.display = keep;
+      if (/flex|grid/.test(d)) css += `body > ${W} { display: contents; }\n`;
+    }
+    if (el.textContent !== css) el.textContent = css;
+    // The main stylesheet's copy for "body > ..." goes after GrapesJS's rules.
+    const tailShim = doc.querySelector('style[data-wc-shim-main]');
+    const main = bodyChildShim(this.cssPath ? site.readText(this.cssPath) || '' : '');
+    if (tailShim && tailShim.textContent !== main) tailShim.textContent = main;
+    const late = body.querySelector(':scope > div[data-wc-late]');
+    if (late && late !== body.lastElementChild) body.appendChild(late);
+    this.fitComputer();
+  }
+
+  /** All the CSS this page uses from the site (its stylesheets and <style> blocks). */
+  private pageCss(): string {
+    if (!this.pagePath) return '';
+    const head = readHead(this.pagePath, site.readText(this.pagePath) || '');
+    return head.order.map(o => (o.kind === 'inline' ? o.value : o.kind === 'local' ? site.readText(o.value) || '' : '')).join('\n');
+  }
+
+  /** In Computer view, if the canvas is narrower than a computer screen and the page has @media
+   *  rules that would switch to a tablet/phone layout at the canvas width, show the page at
+   *  computer width zoomed out to fit, so Design view looks like the real browser. */
+  fitComputer() {
+    const e = this.editor;
+    const el = e?.Canvas.getElement();
+    if (!e || !el) return;
+    const w = el.clientWidth, h = el.clientHeight;
+    if (!w || !h) return;
+    const want = this.device === 'desktop' && Boolean(this.pagePath) && needsComputerWidth(this.pageCss(), w);
+    if (!want) {
+      if (!this.zoomed) return;
+      this.zoomed = false;
+      e.Canvas.setZoom(100);
+      e.Canvas.setCoords(0, 0);
+      if (this.device === 'desktop') e.setDevice('desktop');
+      this.emit();
+      return;
+    }
+    const z = w / COMPUTER_WIDTH;
+    e.Devices.get('desktop-wide')?.set('height', `${Math.floor(h / z)}px`);
+    if (e.getDevice() !== 'desktop-wide') e.setDevice('desktop-wide');
+    e.Canvas.setZoom(z * 100);
+    // GrapesJS zooms around the middle of the canvas; move the frame back to the top left.
+    e.Canvas.setCoords(-(w / 2) * (1 - z), -(h / 2) * (1 - z));
+    if (!this.zoomed) { this.zoomed = true; this.emit(); }
+  }
+
+  /** Canvas-only fixes that follow GrapesJS as it re-draws parts. */
+  private watchFrame(doc: Document) {
+    const w = doc as Document & { __wcWatch?: MutationObserver };
+    const fix = (root: ParentNode) => {
+      // Second and later uses of the same id (GrapesJS only allows one) - see keepDuplicateIds.
+      root.querySelectorAll('[data-wc-dupid]').forEach(el => { const id = el.getAttribute('data-wc-dupid')!; if (el.id !== id) el.id = id; });
+      // Addresses starting with "/" mean "from the top of the site" on a real web host.
+      root.querySelectorAll('img[src^="/"], source[src^="/"], video[src^="/"], audio[src^="/"], video[poster^="/"]').forEach(el => {
+        for (const a of ['src', 'poster']) {
+          const v = el.getAttribute(a);
+          if (v && v.startsWith('/') && !v.startsWith('//')) el.setAttribute(a, SITE_BASE + v.slice(1).split('/').map(x => { try { return encodeURIComponent(decodeURIComponent(x)); } catch { return x; } }).join('/'));
+        }
+      });
+    };
+    fix(doc);
+    if (w.__wcWatch) return;
+    w.__wcWatch = new MutationObserver(list => {
+      for (const m of list) {
+        const t = (m.type === 'attributes' ? m.target.parentNode : m.target) as ParentNode | null;
+        if (t && 'querySelectorAll' in t) fix(t);
+      }
+    });
+    w.__wcWatch.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['id', 'src', 'poster', 'data-wc-dupid'] });
   }
 
   /** The main stylesheet's @font-face rules in Design view. They are kept out of the editor's
@@ -221,7 +351,7 @@ class EditorController {
       editor.select(undefined as any); // eslint-disable-line @typescript-eslint/no-explicit-any
       // @font-face rules are added to the canvas by prepareFrame (with the right file addresses).
       editor.setStyle(this.cssPath ? (site.readText(this.cssPath) || '').replace(/@font-face\s*\{[^}]*\}/gi, '') : '');
-      editor.setComponents(this.parts.body);
+      editor.setComponents(keepDuplicateIds(keepSpaces(this.parts.body)));
       editor.UndoManager.clear();
       this.loadCount++;
     } finally {
@@ -230,6 +360,7 @@ class EditorController {
         this.snap = this.snapshot();
         this.syncing--;
         if (!this.swReady) this.fallbackMedia();
+        this.refreshShim();
       }, 0);
     }
     this.emit();
@@ -254,7 +385,8 @@ class EditorController {
     const madeUp = /^i[a-z0-9]{3,6}(-\d+)?$/;
     if (wrapper) [wrapper, ...wrapper.find('*')].forEach(c => { const id = (c.get('attributes') as Record<string, string> | undefined)?.id; if (id && !madeUp.test(id)) keep.add(id); });
     editor.Css.getRules().forEach(r => { const m = /^#([-\w]+)$/.exec(r.selectorsToString()); if (m && Object.keys(r.getStyle()).length) keep.add(m[1]); });
-    return html.replace(/\sid="([^"]*)"/g, (all, id: string) => (keep.has(id) ? all : ''));
+    return html.replace(/\sid="([^"]*)"/g, (all, id: string) => (keep.has(id) ? all : ''))
+      .replace(/\sdata-wc-dupid="([^"]*)"/g, ' id="$1"');
   }
 
   // ---------- Design -> Code ----------
@@ -289,6 +421,7 @@ class EditorController {
     if (changes.length) {
       const cssPath = this.ensureStylesheet();
       site.write(cssPath, applyRuleChanges(site.readText(cssPath) || '', changes));
+      this.refreshShim();
     }
     this.emit();
   }
@@ -464,7 +597,10 @@ ${r.css}`);
 
   setDevice(id: DeviceId) {
     this.device = id;
-    this.editor?.setDevice(id);
+    const e = this.editor;
+    if (e && this.zoomed && id !== 'desktop') { this.zoomed = false; e.Canvas.setZoom(100); e.Canvas.setCoords(0, 0); }
+    e?.setDevice(id);
+    if (id === 'desktop') this.fitComputer();
     this.emit();
   }
 
@@ -653,3 +789,63 @@ ${r.css}`);
 }
 
 export const ctl = new EditorController();
+
+/** GrapesJS gives every part a unique id, so a page that uses the same id twice (it happens:
+ *  e.g. id="toplink" on every nav link) would lose its styles in Design view and lose the ids
+ *  when saved. The second and later uses are kept as data-wc-dupid, shown as the real id in the
+ *  canvas (see watchFrame) and written back as id="..." (see cleanIds). */
+export function keepDuplicateIds(html: string): string {
+  const seen = new Set<string>();
+  return html.replace(/(<[a-z][\w-]*\b[^>]*?)\sid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (all, pre: string, a?: string, b?: string) => {
+    const id = a ?? b ?? '';
+    if (!id || !seen.has(id)) { seen.add(id); return all; }
+    return `${pre} data-wc-dupid="${id.replace(/"/g, '&quot;')}"`;
+  });
+}
+
+/** For rules whose selector has "body > ...", a copy that also matches inside GrapesJS's wrapper
+ *  (same specificity thanks to :where). Media rules are kept around their copies. */
+export function bodyChildShim(css: string): string {
+  if (!/body\s*>/i.test(css)) return '';
+  let sheet: CSSStyleSheet;
+  try { sheet = new CSSStyleSheet(); sheet.replaceSync(css.replace(/@import[^;]*;/gi, '')); } catch { return ''; }
+  const W = ':where([data-gjs-type="wrapper"])';
+  const walk = (rules: CSSRuleList): string => {
+    let out = '';
+    for (const r of Array.from(rules)) {
+      if (r instanceof CSSStyleRule) {
+        if (!/\bbody\s*>/i.test(r.selectorText)) continue;
+        const sel = r.selectorText.split(',').filter(x => /\bbody\s*>/i.test(x)).map(x => x.replace(/\bbody\s*>/gi, `body > ${W} >`)).join(', ');
+        out += `${sel} { ${r.style.cssText} }\n`;
+      } else if (r instanceof CSSMediaRule) {
+        const inner = walk(r.cssRules);
+        if (inner) out += `@media ${r.conditionText} {\n${inner}}\n`;
+      } else if (typeof CSSSupportsRule !== 'undefined' && r instanceof CSSSupportsRule) {
+        const inner = walk(r.cssRules);
+        if (inner) out += `@supports ${r.conditionText} {\n${inner}}\n`;
+      }
+    }
+    return out;
+  };
+  return walk(sheet.cssRules);
+}
+
+/** The main stylesheet's @import lines with addresses that work from the canvas. */
+export function mainImports(cssPath: string, css: string): string {
+  const out: string[] = [];
+  for (const m of css.matchAll(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?([^;]*);/gi)) {
+    const ref = m[2];
+    const local = resolveRef(cssPath, ref);
+    const url = local ? SITE_BASE + local.split('/').map(encodeURIComponent).join('/') : ref;
+    out.push(`@import url("${url}")${m[3] ? ' ' + m[3].trim() : ''};`);
+  }
+  return out.join('\n');
+}
+
+/** A line break between two tags shows as a space in a browser (e.g. a small gap between nav links),
+ *  but GrapesJS drops it. Mark it as a <wc-space> part (see blocks.ts: shown and saved as one space,
+ *  not selectable, and it doesn't turn the box around it into one big text box). Not inside
+ *  <pre>/<textarea>, and not inside text GrapesJS edits as a whole (only between two tags). */
+export function keepSpaces(html: string): string {
+  return html.split(/(<(pre|textarea)\b[\s\S]*?<\/\2\s*>)/i).map((part, i) => (i % 3 === 0 ? part.replace(/>[ \t\r]*\n\s*</g, '><wc-space></wc-space><') : i % 3 === 1 ? part : '')).join('');
+}

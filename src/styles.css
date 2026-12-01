@@ -178,6 +178,8 @@ input[type="color"] { width: 48px; height: 36px; padding: 2px; border: 1px solid
 .gjs-editor { background: var(--canvas-bg); }
 .gjs-pn-panels, .gjs-pn-panel { display: none !important; }
 .gjs-frame-wrapper { box-shadow: 0 0 0 1px var(--line); }
+/* A page with no background colour is white in a browser. */
+.gjs-frame { background: #fff; }
 
 /* ---------- sheets, dialogs ---------- */
 .side-sheet { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 100%); z-index: 30; overflow: auto; padding: 12px 16px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); }

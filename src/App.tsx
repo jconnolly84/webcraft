@@ -419,7 +419,7 @@ export default function App() {
           </div>
           {view === 'split' && <div className="splitter" role="separator" aria-orientation="vertical" aria-label="Drag to resize" title="Drag to resize" onPointerDown={startDrag} />}
           <div className="design-col" hidden={!showDesign} data-tour="canvas" onPointerDownCapture={() => { lastFocus.current = 'design'; }}>
-            {page && <div className="design-caption">Editing <strong>{page}</strong>{device !== 'desktop' && <> · {device === 'mobile' ? 'Phone' : 'Tablet'} size</>}</div>}
+            {page && <div className="design-caption">Editing <strong>{page}</strong>{device !== 'desktop' && <> · {device === 'mobile' ? 'Phone' : 'Tablet'} size</>}{device === 'desktop' && ctl.zoomed && <span title="This page has styles for smaller screens, so Design view shows it at computer width, made smaller to fit."> · Computer size, zoomed out to fit</span>}</div>}
             <div className="canvas-host"><div ref={canvasRef} className="gjs" /></div>
             {!page && site.isOpen && <div className="canvas-empty">Open or make a page to start.</div>}
           </div>
