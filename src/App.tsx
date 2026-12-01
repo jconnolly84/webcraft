@@ -9,6 +9,7 @@ import { navBlockHtml } from './editor/blocks';
 import { installClipboard } from './editor/clipboard';
 import { installPartMenu } from './editor/partMenu';
 import { PartMenu } from './ui/PartMenu';
+import { TutorialsMenu } from './ui/Tutorials';
 import type { Problem } from './lib/checker';
 import { FileTree } from './ui/FileTree';
 import { RightPanel, type RightTab } from './ui/RightPanel';
@@ -384,6 +385,7 @@ export default function App() {
           <button type="button" className={'mode-switch' + (more ? ' on' : '')} onClick={() => { setMore(!more); if (more && view === 'split') setView('design'); }} title={more ? 'Go back to the simple set of tools' : 'Show extra tools: Split view, every CSS setting, page parts tree and more blocks'} aria-pressed={more}>
             <Icon name="tools" /> {more ? 'More tools: on' : 'Simple'}
           </button>
+          <TutorialsMenu />
           <button type="button" className="tb-icon" onClick={() => { setHelp(!help); setCheck(false); }} title="Help and how-tos" aria-label="Help" aria-pressed={help}><Icon name="help" /><span>Help</span></button>
           <div className="menu-wrap">
             <button type="button" className="tb-icon" onClick={() => setMenu(!menu)} aria-expanded={menu} title="More options: download .zip, open a .zip, light/dark, full screen" aria-label="More options"><Icon name="more" /><span>More</span></button>
