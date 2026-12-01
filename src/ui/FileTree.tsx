@@ -1,6 +1,7 @@
 import { site } from '../lib/site';
 import { isHtml, isCss, isJs, isImage, isAudio, isVideo, basename, dirname } from '../lib/paths';
 import { Icon } from './icons';
+import { useZipDrop, DropHint } from './zipDrop';
 
 interface Props {
   currentPage: string | null;
@@ -10,6 +11,8 @@ interface Props {
   onNewFolder: () => void;
   onAddPicture: () => void;
   onDelete: (path: string) => void;
+  /** Files dropped on the panel (a .zip opens like "Open a .zip"). */
+  onDropFiles?: (files: File[]) => void;
 }
 
 function iconFor(path: string) {
@@ -32,7 +35,8 @@ function kindLabel(path: string) {
   return 'file';
 }
 
-export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFolder, onAddPicture, onDelete }: Props) {
+export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFolder, onAddPicture, onDelete, onDropFiles }: Props) {
+  const { over, dropProps } = useZipDrop(onDropFiles);
   const paths = site.paths();
   const pages = paths.filter(isHtml);
   const others = paths.filter(p => !isHtml(p));
@@ -52,7 +56,8 @@ export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFold
   );
 
   return (
-    <aside className="left-panel" aria-label="My site" data-tour="files">
+    <aside className={'left-panel' + (over ? ' drop-over' : '')} aria-label="My site" data-tour="files" {...dropProps}>
+      <DropHint show={over} />
       <div className="panel-head">
         <h2 title={site.mode === 'folder' ? 'This site is a folder on your computer' : 'This site is kept in this browser'}>My site</h2>
         <small className="site-name">{site.name}{site.mode === 'browser' ? ' (in this browser)' : ''}</small>

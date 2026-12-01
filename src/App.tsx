@@ -17,6 +17,7 @@ import { CodePane, codeUndo, codeRedo } from './ui/CodePane';
 import { Welcome, HelpPanel, CheckPanel, PictureModal, MediaModal, AiCodeModal, Tour, addPictureFiles } from './ui/Panels';
 import { DialogHost, confirmDialog, promptDialog, alertDialog } from './ui/dialogs';
 import { Icon } from './ui/icons';
+import { useZipDrop, DropHint } from './ui/zipDrop';
 
 type View = 'design' | 'split' | 'code';
 
@@ -80,6 +81,18 @@ export default function App() {
   const notify = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(t => (t === m ? null : t)), 4500); }, []);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  // A file dropped anywhere except the welcome card or My site must not make the browser leave WebCraft.
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+      if ((e.target as Element | null)?.closest?.('[data-zip-drop]')) return;
+      e.preventDefault();
+      if (e.type === 'dragover' && e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', guard);
+    window.addEventListener('drop', guard);
+    return () => { window.removeEventListener('dragover', guard); window.removeEventListener('drop', guard); };
+  }, []);
   useEffect(() => site.subscribe(() => setVersion(v => v + 1)), []);
   useEffect(() => ctl.subscribe(() => setVersion(v => v + 1)), []);
 
@@ -195,6 +208,12 @@ export default function App() {
   });
   const continueBrowser = () => run(async () => { if (await site.loadBrowser()) afterOpen(); });
   const openZip = () => zipRef.current?.click();
+  /** A file dropped on the welcome card or My site: a .zip opens like "Open a .zip". */
+  const onDropFiles = (files: File[]) => {
+    const zip = files.find(f => /\.zip$/i.test(f.name) || /zip/.test(f.type));
+    if (zip) { onZipChosen(zip); return; }
+    notify('Drop a .zip of a website here to open it. To add pictures, use “Add picture”.');
+  };
   const onZipChosen = (f: File | undefined) => f && run(async () => {
     if (site.isOpen && !(await guardUnsaved())) return;
     await site.importZip(f, f.name);
@@ -408,8 +427,8 @@ export default function App() {
 
       <div className="workspace">
         {site.isOpen ? (
-          <FileTree currentPage={page} activeFile={view !== 'design' ? activeCode : null} onOpen={openFile} onNewPage={newPage} onNewFolder={newFolder} onAddPicture={addPicture} onDelete={deleteFile} />
-        ) : <aside className="left-panel empty-left"><p>No site open.</p><button type="button" className="btn-primary" onClick={() => setWelcome(true)}>Open my site</button></aside>}
+          <FileTree currentPage={page} activeFile={view !== 'design' ? activeCode : null} onOpen={openFile} onNewPage={newPage} onNewFolder={newFolder} onAddPicture={addPicture} onDelete={deleteFile} onDropFiles={onDropFiles} />
+        ) : <EmptyLeft onOpen={() => setWelcome(true)} onDropFiles={onDropFiles} />}
 
         <main className={'center view-' + view} ref={mainRef} style={view === 'split' ? { gridTemplateColumns: `${split}% 8px 1fr` } : undefined}>
           <div className="code-col" hidden={!showCode}>
@@ -440,7 +459,7 @@ export default function App() {
         e.target.value = '';
       }} />
 
-      {welcome && <Welcome remembered={remembered} browserSite={site.isOpen ? null : browserSite} onTemplate={startTemplate} onFolder={openFolder} onReconnect={reconnect} onZip={openZip} onContinueBrowser={continueBrowser} onClose={site.isOpen ? () => setWelcome(false) : undefined} />}
+      {welcome && <Welcome remembered={remembered} browserSite={site.isOpen ? null : browserSite} onTemplate={startTemplate} onFolder={openFolder} onReconnect={reconnect} onZip={openZip} onContinueBrowser={continueBrowser} onClose={site.isOpen ? () => setWelcome(false) : undefined} onDropFiles={onDropFiles} />}
       {picker && <PictureModal cmp={picker.cmp} isNew={picker.isNew} onDone={(path, alt) => {
         const { cmp, isNew } = picker;
         setPicker(null);
@@ -467,5 +486,15 @@ export default function App() {
       <PartMenu />
       <DialogHost />
     </div>
+  );
+}
+
+function EmptyLeft({ onOpen, onDropFiles }: { onOpen: () => void; onDropFiles: (files: File[]) => void }) {
+  const { over, dropProps } = useZipDrop(onDropFiles);
+  return (
+    <aside className={'left-panel empty-left' + (over ? ' drop-over' : '')} {...dropProps}>
+      <DropHint show={over} />
+      <p>No site open.</p><button type="button" className="btn-primary" onClick={onOpen}>Open my site</button>
+    </aside>
   );
 }

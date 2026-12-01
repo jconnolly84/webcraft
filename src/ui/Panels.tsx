@@ -9,6 +9,7 @@ import { BIG_MEDIA } from '../lib/checker';
 import { ctl, type MediaOptions } from '../editor/controller';
 import type { AiCleanResult } from '../lib/aiClean';
 import { Icon } from './icons';
+import { useZipDrop, DropHint } from './zipDrop';
 
 // ---------- Welcome ----------
 
@@ -21,13 +22,17 @@ interface WelcomeProps {
   onZip: () => void;
   onContinueBrowser: () => void;
   onClose?: () => void;
+  /** Files dropped on the card (a .zip opens like "Open a .zip"). */
+  onDropFiles?: (files: File[]) => void;
 }
 
-export function Welcome({ remembered, browserSite, onTemplate, onFolder, onReconnect, onZip, onContinueBrowser, onClose }: WelcomeProps) {
+export function Welcome({ remembered, browserSite, onTemplate, onFolder, onReconnect, onZip, onContinueBrowser, onClose, onDropFiles }: WelcomeProps) {
   const [picking, setPicking] = useState(false);
+  const { over, dropProps } = useZipDrop(onDropFiles);
   return (
-    <div className="modal-backdrop welcome-backdrop">
-      <div className="modal welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div className="modal-backdrop welcome-backdrop" {...dropProps}>
+      <div className={'modal welcome' + (over ? ' drop-over' : '')} role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <DropHint show={over} />
         <div className="welcome-head">
           <img src="./favicon.svg" alt="" width="56" height="56" />
           <div>
