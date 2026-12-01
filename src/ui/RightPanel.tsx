@@ -44,6 +44,26 @@ function toHex(c: string | undefined): string {
   return v.startsWith('#') ? v : '#000000';
 }
 
+type PicAlign = '' | 'left' | 'center' | 'right';
+
+/** Where a picture sits, from its CSS (display:block + auto margins, or float to let text flow around it). */
+function pictureAlign(s: Record<string, string>): { where: PicAlign; wrap: boolean } {
+  if (s.float === 'left' || s.float === 'right') return { where: s.float, wrap: true };
+  if (s.display !== 'block') return { where: '', wrap: false };
+  const l = s['margin-left'], r = s['margin-right'];
+  if (l === 'auto' && r === 'auto') return { where: 'center', wrap: false };
+  if (l === 'auto') return { where: 'right', wrap: false };
+  if (r === 'auto') return { where: 'left', wrap: false };
+  return { where: '', wrap: false };
+}
+
+/** The CSS for a picture position ('' takes it away again). Text alignment is not touched. */
+function PIC_ALIGN_CSS(where: PicAlign, wrap: boolean): Record<string, string> {
+  if (!where) return { display: '', float: '', 'margin-left': '', 'margin-right': '' };
+  if (wrap && where !== 'center') return { display: '', float: where, 'margin-left': where === 'right' ? '16px' : '', 'margin-right': where === 'left' ? '16px' : '' };
+  return { display: 'block', float: '', 'margin-left': where === 'left' ? '0' : 'auto', 'margin-right': where === 'right' ? '0' : 'auto' };
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <fieldset className="style-section"><legend>{title}</legend>{children}</fieldset>;
 }
@@ -294,6 +314,19 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
     ctl.setStyle(sel, prop, value);
     force(n => n + 1);
   };
+  const setMany = (values: Record<string, string>) => {
+    if (!target) return;
+    let sel = target.selector;
+    if (sel === '__new__') { sel = ctl.resolveTarget(cmp, sel); setTargetSel(sel); }
+    ctl.setStyles(sel, values);
+    force(n => n + 1);
+  };
+  const isPicture = (cmp.get('tagName') || '').toLowerCase() === 'img';
+  const position = pictureAlign(style);
+  const setPosition = (where: PicAlign, wrap: boolean) => {
+    if (where === position.where && wrap === position.wrap) where = '';
+    setMany(PIC_ALIGN_CSS(where, wrap));
+  };
   const cssPath = ctl.cssPath;
   const pictures = site.paths().filter(isImage);
   const bgImg = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(style['background-image'] || '')?.[1] || '';
@@ -372,6 +405,19 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
       </Section>
 
       <Section title="Size and spacing">
+        {isPicture && (
+          <div className="field" title="Put the picture on the left, in the middle or on the right. The text keeps its own line-up.">
+            <span>Position</span>
+            <div className="seg">
+              {([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] as [PicAlign, string][]).map(([v, l]) => (
+                <button key={v} type="button" aria-pressed={position.where === v} onClick={() => setPosition(v, v === 'center' ? false : position.wrap)}>{l}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {isPicture && (position.where === 'left' || position.where === 'right') && (
+          <label className="check" title="Let the text next to the picture flow around it"><input type="checkbox" checked={position.wrap} onChange={e => setPosition(position.where, e.target.checked)} /> Text flows around it</label>
+        )}
         <Choice label="Width" title="How wide this part is" value={style.width || ''} options={WIDTHS} onChange={v => set('width', v)} />
         <Choice label="Space inside (padding)" title="Space between the edge and the content" value={style.padding || ''} options={SPACING} onChange={v => set('padding', v)} />
         <Choice label="Space outside (margin)" title="Space around the outside of this part" value={style.margin || ''} options={SPACING} onChange={v => set('margin', v)} />

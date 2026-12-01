@@ -679,6 +679,18 @@ ${r.css}`);
     this.designToCode();
   }
 
+  /** Set several properties of one rule at once ('' removes a property). */
+  setStyles(selector: string, values: Record<string, string>) {
+    if (!this.editor) return;
+    const media = this.mediaForDevice();
+    const opts = media ? { atRuleType: 'media', atRuleParams: media } : {};
+    const rule = this.editor.Css.getRule(selector, opts);
+    const style: StyleMap = { ...((rule?.getStyle() as StyleMap) || {}) };
+    for (const [prop, value] of Object.entries(values)) { if (value === '') delete style[prop]; else style[prop] = value; }
+    this.editor.Css.setRule(selector, style, opts);
+    this.designToCode();
+  }
+
   // ---------- pictures ----------
 
   /** Path for <img src> from the current page. */
