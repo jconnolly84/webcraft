@@ -235,6 +235,18 @@ class Site {
     this.emit();
   }
 
+  /** Forget an (empty) folder, or rename it and the folders inside it (files are moved separately). */
+  renameFolder(from: string, to: string | null) {
+    const f = normalize(from);
+    if (!f) return;
+    for (const d of [...this.folders]) {
+      if (d !== f && !d.startsWith(f + '/')) continue;
+      this.folders.delete(d);
+      if (to !== null) this.folders.add((normalize(to) || '') + d.slice(f.length));
+    }
+    this.emit();
+  }
+
   /** Delete a file. In folder mode the file is removed from the real folder straight away. */
   async deleteFile(path: string) {
     if (this.mode === 'folder' && this.handle && this.files.get(path)?.diskModified !== undefined) {

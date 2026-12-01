@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Component } from 'grapesjs';
 import { site, canUseFolders } from './lib/site';
-import { isHtml, slug, relativePath, basename } from './lib/paths';
+import { isHtml, slug, relativePath, basename, dirname } from './lib/paths';
 import { newPageHtml } from './lib/templates';
 import { findNav, splitPage } from './lib/page';
 import { ctl, SITE_BASE, type DeviceId } from './editor/controller';
@@ -19,6 +19,7 @@ import { DialogHost, confirmDialog, promptDialog, alertDialog } from './ui/dialo
 import { Icon } from './ui/icons';
 import { useZipDrop, DropHint } from './ui/zipDrop';
 import { usePanelWidths, PanelHandle } from './ui/panelResize';
+import { renamePath, nameProblem, joinPath } from './lib/rename';
 
 type View = 'design' | 'split' | 'code';
 
@@ -315,6 +316,47 @@ export default function App() {
     notify(`Deleted ${path}.`);
   });
 
+  /** My site > Folders: rename a file or folder; links to it are updated on every page. */
+  const renameItem = (path: string, isFolder: boolean) => run(async () => {
+    const old = basename(path);
+    const name = await promptDialog(isFolder ? 'Rename folder' : 'Rename file', 'New name', old,
+      isFolder ? 'Links to the files in this folder are updated on every page.' : 'Links to this file are updated on every page.', 'Rename');
+    if (name === null) return;
+    let n = name.trim();
+    if (!n || n === old) return;
+    const problem = nameProblem(n);
+    if (problem) { await alertDialog('That name can\'t be used', problem); return; }
+    const oldExt = /\.[^./]+$/.exec(old)?.[0] || '';
+    if (!isFolder && oldExt && !/\.[^./]+$/.test(n)) n += oldExt; // "about" -> "about.html"
+    if (!isFolder && oldExt.toLowerCase() !== (/\.[^./]+$/.exec(n)?.[0] || '').toLowerCase()) {
+      await alertDialog('Keep the same ending', `Keep “${oldExt}” at the end of the name, so the file still works.`); return;
+    }
+    const to = joinPath(dirname(path), n);
+    if (to.toLowerCase() !== path.toLowerCase() && (site.has(to) || site.allFolders().includes(to))) { await alertDialog('That name is already used', `There is already “${to}” in your site. Choose a different name.`); return; }
+    ctl.designToCode();
+    const { moved, updated } = await renamePath(path, to, isFolder);
+    setExtraFiles(f => f.map(x => moved.get(x) ?? x));
+    await site.flush(); // Design view loads pictures from the browser's copy of the site
+    if (page) {
+      // Reload Design view: the page (or its stylesheet or pictures) may have a new name.
+      const next = moved.get(page) ?? page;
+      setPage(next); ctl.loadPage(next); setActiveCode(next);
+    }
+    notify(`Renamed ${path} to ${to}.${updated.length ? ` Links updated in ${updated.length} file${updated.length === 1 ? '' : 's'}.` : ''}`);
+  });
+
+  const deleteFolder = (path: string) => run(async () => {
+    const files = site.paths().filter(p => p.startsWith(path + '/'));
+    const ok = await confirmDialog(`Delete the folder ${path}?`, (files.length ? `It has ${files.length} file${files.length === 1 ? '' : 's'} in it, which will be deleted too. ` : 'The folder is empty. ')
+      + (site.mode === 'folder' ? 'Files are deleted from your folder on your computer straight away. It can\'t be undone in WebCraft.' : 'It can\'t be undone.'), 'Delete', { danger: true });
+    if (!ok) return;
+    for (const f of files) await site.deleteFile(f);
+    site.renameFolder(path, null);
+    setExtraFiles(f => f.filter(x => !x.startsWith(path + '/')));
+    if (page && page.startsWith(path + '/')) { const next = site.pages()[0]; if (next) openPage(next); else setPage(null); }
+    notify(`Deleted the folder ${path}.`);
+  });
+
   const undo = () => (lastFocus.current === 'code' && view !== 'design' ? codeUndo() : ctl.undo());
   const redo = () => (lastFocus.current === 'code' && view !== 'design' ? codeRedo() : ctl.redo());
 
@@ -430,7 +472,7 @@ export default function App() {
 
       <div className="workspace" ref={workspaceRef} style={panels.style}>
         {site.isOpen ? (
-          <FileTree currentPage={page} activeFile={view !== 'design' ? activeCode : null} onOpen={openFile} onNewPage={newPage} onNewFolder={newFolder} onAddPicture={addPicture} onDelete={deleteFile} onDropFiles={onDropFiles} />
+          <FileTree currentPage={page} activeFile={view !== 'design' ? activeCode : null} onOpen={openFile} onNewPage={newPage} onNewFolder={newFolder} onAddPicture={addPicture} onDelete={deleteFile} onDropFiles={onDropFiles} onRename={renameItem} onDeleteFolder={deleteFolder} />
         ) : <EmptyLeft onOpen={() => setWelcome(true)} onDropFiles={onDropFiles} />}
 
         <main className={'center view-' + view} ref={mainRef} style={view === 'split' ? { gridTemplateColumns: `${split}% 8px 1fr` } : undefined}>
