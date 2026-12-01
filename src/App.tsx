@@ -3,7 +3,7 @@ import type { Component } from 'grapesjs';
 import { site, canUseFolders } from './lib/site';
 import { isHtml, slug, relativePath, basename } from './lib/paths';
 import { newPageHtml } from './lib/templates';
-import { findNav } from './lib/page';
+import { findNav, splitPage } from './lib/page';
 import { ctl, SITE_BASE, type DeviceId } from './editor/controller';
 import { navBlockHtml } from './editor/blocks';
 import { installClipboard } from './editor/clipboard';
@@ -232,14 +232,24 @@ export default function App() {
   const newPage = () => run(async () => {
     const name = await promptDialog('New page', 'Page name', '', 'For example “Gallery” or “Contact us”. WebCraft makes the file name for you.', 'Make page');
     if (!name || !name.trim()) return;
-    const path = `${slug(name)}.html`;
+    // The home page is always index.html (the page a browser opens first).
+    const path = /^(home|home page|index)$/i.test(name.trim()) && !site.has('index.html') ? 'index.html' : `${slug(name)}.html`;
     if (site.has(path)) { await alertDialog('That page already exists', `Your site already has ${path}. Choose a different name.`); return; }
     const from = page && site.has(page) ? page : site.pages()[0];
     const fromHtml = from ? site.readText(from) || '' : '';
     const css = ctl.cssPath || (site.has('css/style.css') ? 'css/style.css' : null);
     let nav = fromHtml ? findNav(fromHtml) : null;
     if (nav && from) nav = nav.replace(/\s+aria-current="page"/g, '');
-    site.write(path, newPageHtml(name.trim(), css ? relativePath(path, css) : null, nav));
+    // Copy the template's header (logo, nav bar) and footer too, so every page matches.
+    const body = fromHtml ? splitPage(fromHtml).body : '';
+    const header = /<header\b[\s\S]*?<\/header\s*>/i.exec(body)?.[0].replace(/\s+aria-current="page"/g, '') || null;
+    const footer = /<footer\b[\s\S]*?<\/footer\s*>/i.exec(body)?.[0] || null;
+    let top = header ? (nav && !/<nav\b/i.test(header) ? header + '\n' + nav : header) : nav;
+    // The first page of a new site gets a header ready for the logo and navigation bar (the template page).
+    if (!fromHtml) top = '<header class="site-header">\n  <p>Put your logo and navigation bar here.</p>\n</header>';
+    let fresh = newPageHtml(name.trim(), css ? relativePath(path, css) : null, top);
+    if (footer) fresh = fresh.replace(/<\/main>\n/, `</main>\n${footer}\n`);
+    site.write(path, fresh);
     const withNav = site.pages().filter(p => p !== path && /<nav\b[^>]*class="[^"]*site-nav/i.test(site.readText(p) || ''));
     if (withNav.length && await confirmDialog('Add it to the navigation bar?', `Add a link to “${name.trim()}” in the navigation bar on your other ${withNav.length} page(s)?`, 'Yes, add the link', { cancel: 'No thanks' })) {
       ctl.designToCode();
