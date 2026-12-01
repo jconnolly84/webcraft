@@ -100,6 +100,10 @@ const HOWTOS: [string, string[]][] = [
   ['Save your work', ['Press Save (or Ctrl+S).', 'If you opened a folder, your files are saved into it.', 'If your site is in this browser, it saves here: use ⋯ More > Download .zip to keep a copy.']],
   ['Check your site', ['Click “Check my site”.', 'Fix each problem in the list: click one to jump to it.', 'Check again until the list is empty.']],
   ['Hand in or share', ['Use ⋯ More > Download .zip.', 'The .zip has every page, picture and stylesheet, ready to open in any browser.']],
+  ['Put a picture on the left, in the middle or on the right', ['Click the picture and open Style.', 'In “Size and spacing”, click Position: Left, Centre or Right. Only the picture moves: the text keeps its own line-up.', 'For Left or Right, tick “Text flows around it” if you want the text next to the picture. Click the chosen position again to take it away.']],
+  ['Use my own font', ['Only use fonts you are allowed to use: the font’s licence must say you may use it on a website (for example the SIL Open Font License).', 'Click the text, open Style and click “Use my own font…” (under “Choose a school font…”). Pick a .ttf, .otf, .woff or .woff2 file and check its name.', 'WebCraft copies the file into your fonts folder and adds it to your stylesheet. It is then in the Font list under “In your site”.', 'Fonts your page links from Google Fonts are in the Font list too. They only show when the computer is online.']],
+  ['Open a .zip by dragging it', ['Drag a .zip of a website from your computer onto the welcome card or onto My site.', 'Drop it when you see “Drop your .zip here to open it”. It opens just like “Open a .zip”.']],
+  ['Make the side panels wider or narrower', ['Drag the edge between My site and your page, or between your page and Add / Style.', 'Double-click the edge to put the panel back to its normal width. WebCraft remembers the widths in this browser.']],
 ];
 
 export function HelpPanel({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
@@ -114,9 +118,10 @@ export function HelpPanel({ onClose, onTour }: { onClose: () => void; onTour: ()
         <li><kbd>Ctrl</kbd>+<kbd>S</kbd> Save</li><li><kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> Redo</li>
         <li><kbd>Ctrl</kbd>+<kbd>Enter</kbd> (in Code) update Design view now</li><li><kbd>Ctrl</kbd>+<kbd>P</kbd> Preview in a new tab</li>
       </ul></details>
-      <details><summary>About WebCraft</summary>
+      <details className="about"><summary>About WebCraft</summary>
         <p>WebCraft is a free visual web page editor for students. It runs fully in your browser and works offline after the first visit.</p>
         <p>Built with <a href="https://grapesjs.com" target="_blank" rel="noopener">GrapesJS</a> (BSD-3-Clause) and <a href="https://codemirror.net" target="_blank" rel="noopener">CodeMirror</a> (MIT). WebCraft is MIT licensed: <a href="https://github.com/jconnolly84/webcraft" target="_blank" rel="noopener">source code</a>.</p>
+        <p><a href="./licences.txt" target="_blank" rel="noopener">Licences</a> of WebCraft and the software it is built with (GrapesJS, CodeMirror, React, JSZip).</p>
       </details>
     </aside>
   );

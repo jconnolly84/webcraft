@@ -454,7 +454,6 @@ export default function App() {
         {check && <CheckPanel onClose={() => setCheck(false)} onJump={jump} version={version} />}
       </div>
 
-      <footer className="credits">WebCraft · visual web page editor · built with <a href="https://grapesjs.com" target="_blank" rel="noopener">GrapesJS</a> (BSD-3) and <a href="https://codemirror.net" target="_blank" rel="noopener">CodeMirror</a> (MIT) · <a href="https://github.com/jconnolly84/webcraft" target="_blank" rel="noopener">source</a></footer>
 
       <input ref={zipRef} type="file" accept=".zip,application/zip" hidden onChange={e => { onZipChosen(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={picRef} type="file" accept="image/*" multiple hidden onChange={async e => {
