@@ -7,6 +7,8 @@ import { clipboard, copySelected, pasteClipboard, duplicateSelected } from '../e
 import { Icon } from './icons';
 import { isImage, relativePath, resolveRef } from '../lib/paths';
 import { addSchoolFont, firstFamily, type SchoolFamily } from '../lib/schoolFonts';
+import { addOwnFont, familyFromFile, linkedGoogleFamilies, siteFontFamilies } from '../lib/siteFonts';
+import { promptDialog } from './dialogs';
 import { FontPicker } from './FontPicker';
 import { findPlace, mapUrls, type MapZoom } from '../lib/map';
 
@@ -336,6 +338,28 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
   const fontValue = style['font-family'] || '';
   const systemFont = FONTS.some(f => f[0] === fontValue);
   const schoolName = fontValue && !systemFont ? firstFamily(fontValue) : '';
+  // Fonts the site already has (@font-face: school fonts and own fonts) and fonts it links from Google Fonts.
+  const siteFams = siteFontFamilies(ctl.pagePath);
+  const googleFams = linkedGoogleFamilies(ctl.pagePath).filter(g => !siteFams.some(f => f.toLowerCase() === g.toLowerCase()));
+  const curFirst = schoolName.toLowerCase();
+  const famValue = (fam: string) => (curFirst === fam.toLowerCase() ? fontValue : `'${fam.replace(/'/g, "\\'")}', sans-serif`);
+  const listed = systemFont || [...siteFams, ...googleFams].some(f => f.toLowerCase() === curFirst);
+  const fromGoogle = googleFams.find(f => f.toLowerCase() === curFirst);
+  const pickOwnFont = async (file: File) => {
+    const name = await promptDialog('Use my own font', 'Font name', familyFromFile(file.name),
+      <><p>Only use fonts you're allowed to use: check the font's licence says you may use it on a website (for example “SIL Open Font License”, or “free for commercial use”).</p><p>WebCraft copies <strong>{file.name}</strong> into your site's <code>fonts</code> folder, so it works anywhere, even offline.</p></>, 'Add font');
+    if (!name || !name.trim()) return;
+    try {
+      const cssPath = ctl.ensureStylesheet();
+      const r = await addOwnFont(file, name.trim(), cssPath);
+      await site.flush();
+      set('font-family', r.value);
+      ctl.refreshFonts();
+      say(`Font: ${name.trim()}. Copied ${file.name} into ${r.path.split('/').slice(0, 2).join('/')}/${r.ruleAdded ? ` and added it to ${cssPath}.` : '.'}`);
+    } catch (e) {
+      say(`Could not add the font: ${(e as Error).message}`);
+    }
+  };
   const pickSchool = async (f: SchoolFamily) => {
     setPicker(false);
     try {
@@ -366,13 +390,20 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
       <Section title="Text">
         <label className="field" title="The font (typeface) of the text">
           <span>Font</span>
-          <select value={systemFont ? fontValue : '__c'} onChange={e => { const v = e.target.value; if (v === '__school') setPicker(true); else if (v !== '__c') set('font-family', v); }}>
+          <select value={listed ? fontValue : '__c'} onChange={e => { const v = e.target.value; if (v === '__school') setPicker(true); else if (v !== '__c') set('font-family', v); }}>
             {FONTS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}
-            {!systemFont && <option value="__c">{schoolName || fontValue}</option>}
+            {siteFams.length > 0 && <optgroup label="In your site">{siteFams.map(f => <option key={'s' + f} value={famValue(f)}>{f}</option>)}</optgroup>}
+            {googleFams.length > 0 && <optgroup label="Linked from Google Fonts (need the internet)">{googleFams.map(f => <option key={'g' + f} value={famValue(f)}>{f}</option>)}</optgroup>}
+            {!listed && <option value="__c">{schoolName || fontValue}</option>}
             <option value="__school">School fonts…</option>
           </select>
         </label>
+        {fromGoogle && <p className="hint">“{fromGoogle}” comes from Google Fonts (your page links to it), so it only shows when the computer is online.</p>}
         <button type="button" className="btn-plain wide" onClick={() => setPicker(true)} title="Choose from the school fonts (the same fonts as PhotoCraft and VectorCraft). WebCraft copies the font into your site.">Choose a school font…</button>
+        <label className="btn-plain wide file-btn" title="Add a font file from your computer (.ttf, .otf, .woff or .woff2). Only use fonts you're allowed to use.">
+          Use my own font…
+          <input type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" className="visually-hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pickOwnFont(f); }} />
+        </label>
         {picker && <FontPicker current={schoolName} onPick={pickSchool} onClose={() => setPicker(false)} />}
         <Choice label="Size" title="How big the text is" value={style['font-size'] || ''} options={SIZES.map(s => [s, s || 'Not set'])} onChange={v => set('font-size', v)} />
         <ColourField label="Text colour" title="The colour of the text" value={style.color} onChange={v => set('color', v)} />

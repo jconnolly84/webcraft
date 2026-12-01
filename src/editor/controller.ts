@@ -820,7 +820,7 @@ export function keepDuplicateIds(html: string): string {
 export function bodyChildShim(css: string): string {
   if (!/body\s*>/i.test(css)) return '';
   let sheet: CSSStyleSheet;
-  try { sheet = new CSSStyleSheet(); sheet.replaceSync(css.replace(/@import[^;]*;/gi, '')); } catch { return ''; }
+  try { sheet = new CSSStyleSheet(); sheet.replaceSync(css.replace(/@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*;/gi, '')); } catch { return ''; }
   const W = ':where([data-gjs-type="wrapper"])';
   const walk = (rules: CSSRuleList): string => {
     let out = '';
@@ -845,11 +845,12 @@ export function bodyChildShim(css: string): string {
 /** The main stylesheet's @import lines with addresses that work from the canvas. */
 export function mainImports(cssPath: string, css: string): string {
   const out: string[] = [];
-  for (const m of css.matchAll(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?([^;]*);/gi)) {
-    const ref = m[2];
+  for (const m of css.matchAll(/@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)|"([^"]*)"|'([^']*)')([^;]*);/gi)) {
+    const ref = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim();
+    if (!ref) continue;
     const local = resolveRef(cssPath, ref);
     const url = local ? SITE_BASE + local.split('/').map(encodeURIComponent).join('/') : ref;
-    out.push(`@import url("${url}")${m[3] ? ' ' + m[3].trim() : ''};`);
+    out.push(`@import url("${url}")${m[6].trim() ? ' ' + m[6].trim() : ''};`);
   }
   return out.join('\n');
 }

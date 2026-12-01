@@ -138,7 +138,8 @@ export async function addSchoolFont(f: SchoolFamily, cssPath: string): Promise<{
     }).join('\n');
     const block = `/* School font: ${f.family} (${LICENCE_NAME[f.licence] || f.licence}; licence in ${relativePath(cssPath, licenceTo)}) */\n${rules}\n`;
     // After the stylesheet's opening comment, and after any @charset / @import (they must come first).
-    const lead = /^(?:\s*(?:\/\*[\s\S]*?\*\/|@charset[^;]*;|@import[^;]*;))*/.exec(css)?.[0] || '';
+    // (Google Fonts addresses contain ";", so an @import is read up to the end of its address.)
+    const lead = /^(?:\s*(?:\/\*[\s\S]*?\*\/|@charset[^;]*;|@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*;))*/.exec(css)?.[0] || '';
     const keep = /@(charset|import)/i.test(lead) ? lead : /^\s*\/\*[\s\S]*?\*\//.exec(css)?.[0] || '';
     site.write(cssPath, keep + (keep && !keep.endsWith('\n') ? '\n' : '') + block + '\n' + css.slice(keep.length));
     rulesAdded = true;

@@ -293,3 +293,8 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .tut-menu a:hover, .tut-menu a:focus-visible { background: var(--panel-2); }
 .tut-menu small { color: var(--muted, #6b726d); }
 .tut-menu .tut-all { font-weight: 600; }
+
+/* A file chooser that looks like a button ("Use my own font…"). */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.file-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.file-btn:focus-within { outline: 2px solid var(--accent, #1f7a4d); outline-offset: 2px; }

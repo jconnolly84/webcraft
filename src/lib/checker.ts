@@ -4,6 +4,7 @@
 import { site } from './site';
 import { isHtml, isCss, resolveRef, basename, ext, isAudio, isVideo, PLAYABLE_AUDIO, PLAYABLE_VIDEO } from './paths';
 import { declaredFamilies, firstFamily, SYSTEM_FONTS } from './schoolFonts';
+import { allLinkedGoogleFamilies } from './siteFonts';
 
 export interface Problem {
   page: string; // file the problem is in
@@ -165,6 +166,8 @@ export function checkSite(): Problem[] {
   const sheets = site.paths().filter(isCss);
   const declared = new Set<string>();
   for (const f of [...sheets, ...site.pages()]) declaredFamilies(site.readText(f) || '').forEach(n => declared.add(n));
+  // Fonts the site links from Google Fonts work when the visitor is online.
+  allLinkedGoogleFamilies().forEach(n => declared.add(n));
   for (const css of sheets) {
     const text = (site.readText(css) || '').replace(/@font-face\s*\{[^}]*\}/gi, '').replace(/\/\*[\s\S]*?\*\//g, '');
     const reported = new Set<string>();
