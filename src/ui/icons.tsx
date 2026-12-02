@@ -29,6 +29,7 @@ const paths: Record<string, string> = {
   zip: 'M6 3h12v18H6zM11 3h2M11 6h2M11 9h2M10 12h4v4h-4z',
   close: 'M6 6l12 12M18 6L6 18',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  rename: 'M4 20h4L19 9l-4-4L4 16v4M13.5 6.5l4 4',
   tools: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   sync: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
   code: 'M8 8l-4 4 4 4M16 8l4 4-4 4',

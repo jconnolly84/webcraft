@@ -97,9 +97,11 @@ export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFold
 
   const row = (p: string, label = basename(p)) => (
     <li key={p} className={'file-row' + (p === currentPage || p === activeFile ? ' active' : '')}>
-      <button type="button" className="file-open" onClick={() => onOpen(p)} title={`Open ${p} (${kindLabel(p)})`}>
+      <button type="button" className="file-open" onClick={() => onOpen(p)} onContextMenu={e => openMenu(e, p, false)} onKeyDown={menuKeys(p, false)}
+        title={`Open ${p} (${kindLabel(p)}). Right-click to rename or delete.`}>
         <Icon name={iconFor(p)} size={18} /> <span>{label}</span>
       </button>
+      {onRename && <button type="button" className="file-del file-ren" onClick={() => onRename(p, false)} title={`Rename ${p} (links to it are updated on every page)`} aria-label={`Rename ${p}`}><Icon name="rename" size={15} /></button>}
       <button type="button" className="file-del" onClick={() => onDelete(p)} title={`Delete ${p}`} aria-label={`Delete ${p}`}><Icon name="trash" size={15} /></button>
     </li>
   );
@@ -124,6 +126,7 @@ export function FileTree({ currentPage, activeFile, onOpen, onNewPage, onNewFold
         title={`Open ${p} (${kindLabel(p)}). Right-click to rename or delete.`}>
         <Icon name={iconFor(p)} size={18} /> <span>{basename(p)}</span>
       </button>
+      {onRename && <button type="button" className="file-del file-ren" onClick={() => onRename(p, false)} title={`Rename ${p} (links to it are updated on every page)`} aria-label={`Rename ${p}`}><Icon name="rename" size={15} /></button>}
       <button type="button" className="file-del" onClick={() => onDelete(p)} title={`Delete ${p}`} aria-label={`Delete ${p}`}><Icon name="trash" size={15} /></button>
     </li>
   );

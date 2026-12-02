@@ -114,6 +114,7 @@ a { color: var(--accent); }
 .file-del { opacity: 0; border: 0; background: transparent; min-width: 32px; min-height: 32px; color: var(--muted); border-radius: 6px; }
 .file-row:hover .file-del, .file-del:focus-visible { opacity: 1; }
 .file-del:hover { color: var(--danger); background: var(--panel); }
+.file-ren:hover { color: var(--accent, #1f7a4d); }
 
 /* ---------- centre ---------- */
 .center { display: grid; grid-template-columns: 1fr; min-height: 0; min-width: 0; background: var(--canvas-bg); position: relative; }
