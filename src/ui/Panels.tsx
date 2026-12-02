@@ -55,9 +55,9 @@ export function Welcome({ remembered, browserSite, onTemplate, onFolder, onRecon
               <Icon name="plus" size={32} /><strong>Start a new site from a template</strong><span>A ready-made site to change. Saved in this browser until you download it.</span>
             </button>
             <button type="button" className="choice" onClick={onFolder} disabled={!canUseFolders}
-              title={canUseFolders ? 'Choose a folder on your computer. WebCraft saves straight into it.' : 'Your browser can\'t open folders. Use Chrome or Edge, or open a .zip instead.'}>
+              title={canUseFolders ? 'Choose the folder that holds your website (not Desktop, Downloads or a whole drive). WebCraft saves straight into it.' : 'Your browser can\'t open folders. Use Chrome or Edge, or open a .zip instead.'}>
               <Icon name="folder" size={32} /><strong>Open a folder on my computer</strong>
-              <span>{canUseFolders ? 'Your pages are saved straight into the folder.' : 'Needs Chrome or Edge. Use a .zip in this browser.'}</span>
+              <span>{canUseFolders ? 'Pick your website’s own folder (not Desktop or Downloads). Your pages are saved straight into it.' : 'Needs Chrome or Edge. Use a .zip in this browser.'}</span>
             </button>
             <button type="button" className="choice" onClick={onZip}>
               <Icon name="zip" size={32} /><strong>Open a .zip</strong><span>A site you downloaded from WebCraft (or zipped up) before.</span>
@@ -97,7 +97,8 @@ const HOWTOS: [string, string[]][] = [
   ['Change colours and fonts', ['Click the part you want to change.', 'Open Style. Choose what to change: one part, a class, or all parts of that kind.', 'Pick a colour, font or size. Your stylesheet (css/style.css) is updated for you.']],
   ['Use a school font on your web page', ['Click the text you want to change (or “Style the whole page” for every page).', 'Open Style and click “Choose a school font…” (or pick “School fonts…” in the Font list). Search or pick a kind, e.g. Handwritten.', 'Click a font. WebCraft copies it and its licence into your fonts folder and adds it to your stylesheet, so it shows on every computer, in Preview, in the .zip and when you open the page from a folder.', 'These fonts are free to use on websites. Keep the licence file next to the font. Use one or two fonts per site, so it is easy to read.']],
   ['Change words', ['Double-click any text on the page and type.', 'Click outside the text when you have finished.']],
-  ['Save your work', ['Press Save (or Ctrl+S).', 'If you opened a folder, your files are saved into it.', 'If your site is in this browser, it saves here: use ⋯ More > Download .zip to keep a copy.']],
+  ['Save your work', ['Press Save (or Ctrl+S).', 'If you opened a folder, your files are saved into it.', 'If your site is in this browser, it saves here: use ⋯ More > Download .zip to keep a copy.', 'If WebCraft says a file is busy, close other programs that have your site’s files open (and let OneDrive finish syncing), then press Save again. Download a .zip if it keeps happening.']],
+  ['Open my website folder', ['Keep each website in its own folder, e.g. “My website” with your pages, css and images inside it.', 'Click “Open a folder on my computer”, go into that folder and click “Select folder”.', 'Don’t pick Desktop, Downloads, Documents or a whole drive (like C: or H:). The browser blocks these and says the folder “contains system files”. Make a new folder, move your site into it and pick that instead.', 'If it still won’t open, zip your website folder and use “Open a .zip”.']],
   ['Check your site', ['Click “Check my site”.', 'Fix each problem in the list: click one to jump to it.', 'Check again until the list is empty.']],
   ['Hand in or share', ['Use ⋯ More > Download .zip.', 'The .zip has every page, picture and stylesheet, ready to open in any browser.']],
   ['Put a picture on the left, in the middle or on the right', ['Click the picture and open Style.', 'In “Size and spacing”, click Position: Left, Centre or Right. Only the picture moves: the text keeps its own line-up.', 'For Left or Right, tick “Text flows around it” if you want the text next to the picture. Click the chosen position again to take it away.']],

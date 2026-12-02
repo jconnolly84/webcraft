@@ -13,8 +13,31 @@ interface FileEntry {
   data: string | Blob;
   /** lastModified of the file on disk when we last read or wrote it (folder mode). */
   diskModified?: number;
+  /** The file could not be read back after saving, so don't warn about it next time. */
+  noCheck?: boolean;
   dirty: boolean;
 }
+
+/** Plain-English reason for a browser file error (File System Access API). */
+export function fileProblem(e: any): string {
+  switch (e?.name) {
+    case 'NotReadableError':
+    case 'NoModificationAllowedError':
+    case 'InvalidStateError':
+      return 'the file is busy. Another program may have it open, or OneDrive (or the school network) may be copying it.';
+    case 'NotFoundError':
+      return 'the file or folder was not there. It may have been moved, renamed or deleted.';
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'WebCraft was not allowed to use your folder.';
+    case 'QuotaExceededError':
+      return 'the drive is full.';
+    default:
+      return String(e?.message || e || 'unknown problem');
+  }
+}
+
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type DirHandle = any;
@@ -128,7 +151,11 @@ class Site {
 
   async forgetFolder() { await metaDelete('folderHandle'); }
 
+  /** Files that could not be read when the folder was last opened. */
+  unreadable: string[] = [];
+
   private async loadFromHandle(handle: DirHandle) {
+    this.unreadable = [];
     const entries = new Map<string, FileEntry>();
     const folders: string[] = [];
     let count = 0;
@@ -142,7 +169,8 @@ class Site {
           await walk(child, path + '/');
         } else {
           if (isHiddenName(name)) continue;
-          const file: File = await child.getFile();
+          let file: File;
+          try { file = await child.getFile(); } catch { this.unreadable.push(path); continue; }
           if (file.size > MAX_FILE_BYTES) continue;
           const data = isText(path) ? await file.text() : file;
           entries.set(path, { data, diskModified: file.lastModified, dirty: false });
@@ -223,7 +251,7 @@ class Site {
   write(path: string, data: string | Blob) {
     const old = this.files.get(path);
     if (old && old.data === data) return;
-    this.files.set(path, { data, diskModified: old?.diskModified, dirty: true });
+    this.files.set(path, { data, diskModified: old?.diskModified, noCheck: old?.noCheck, dirty: true });
     this.queue(path);
     this.emit();
   }
@@ -306,7 +334,7 @@ class Site {
   }
 
   /** Save: write changed files to the folder (folder mode) or the browser copy (browser mode). */
-  async save(): Promise<{ saved: number; skipped: string[] }> {
+  async save(): Promise<{ saved: number; skipped: string[]; failed: { path: string; why: string }[] }> {
     if (this.mode === 'browser') {
       const n = this.dirtyCount;
       this.files.forEach((_, p) => this.pending.add(p));
@@ -314,9 +342,9 @@ class Site {
       this.files.forEach(e => { e.dirty = false; });
       this.lastSaved = Date.now();
       this.emit();
-      return { saved: n, skipped: [] };
+      return { saved: n, skipped: [], failed: [] };
     }
-    if (this.mode !== 'folder' || !this.handle) return { saved: 0, skipped: [] };
+    if (this.mode !== 'folder' || !this.handle) return { saved: 0, skipped: [], failed: [] };
     const perm = await this.handle.queryPermission({ mode: 'readwrite' });
     if (perm !== 'granted' && (await this.handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
       throw new Error('WebCraft is not allowed to save into your folder. Click Save again and choose "Allow".');
@@ -324,33 +352,46 @@ class Site {
     const dirty = [...this.files].filter(([, e]) => e.dirty);
     // Never silently overwrite: check whether another program changed the file since we opened it.
     const changedOnDisk: string[] = [];
+    // A file we can't read (busy in another program, OneDrive syncing…) can't be checked: just save it.
     for (const [path, e] of dirty) {
-      const fh = await this.fileHandle(path, false);
-      if (!fh) continue;
-      const f: File = await fh.getFile();
-      if (e.diskModified === undefined || f.lastModified !== e.diskModified) changedOnDisk.push(path);
+      if (e.noCheck) continue;
+      try {
+        const fh = await this.fileHandle(path, false);
+        if (!fh) continue;
+        const f: File = await fh.getFile();
+        if (e.diskModified === undefined || f.lastModified !== e.diskModified) changedOnDisk.push(path);
+      } catch { /* can't check this one */ }
     }
     const skipped: string[] = [];
     if (changedOnDisk.length) {
       const ok = await this.confirm(`These files were changed outside WebCraft since you opened them:\n\n${changedOnDisk.join('\n')}\n\nReplace them with your WebCraft version? (Cancel keeps the other version on disk for those files.)`);
       if (!ok) skipped.push(...changedOnDisk);
     }
+    // Each file on its own, so one busy file doesn't stop the rest. A busy file gets a second try.
     let saved = 0;
+    const failed: { path: string; why: string }[] = [];
     for (const [path, e] of dirty) {
       if (skipped.includes(path)) continue;
-      const fh = await this.fileHandle(path, true);
-      const w = await fh.createWritable();
-      await w.write(e.data);
-      await w.close();
-      const f: File = await fh.getFile();
-      e.diskModified = f.lastModified;
+      let err: any = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const fh = await this.fileHandle(path, true);
+          if (!fh) throw Object.assign(new Error('folder missing'), { name: 'NotFoundError' });
+          const w = await fh.createWritable();
+          try { await w.write(e.data); await w.close(); } catch (we) { try { await w.abort(); } catch { /* ignore */ } throw we; }
+          try { e.diskModified = (await fh.getFile()).lastModified; e.noCheck = false; } catch { e.diskModified = undefined; e.noCheck = true; }
+          err = null;
+          break;
+        } catch (x) { err = x; if (attempt === 0) await pause(800); }
+      }
+      if (err) { failed.push({ path, why: fileProblem(err) }); continue; }
       e.dirty = false;
       saved++;
     }
-    for (const folder of this.folders) await this.dirHandle(folder, true);
-    this.lastSaved = Date.now();
+    for (const folder of this.folders) { try { await this.dirHandle(folder, true); } catch { /* ignore */ } }
+    if (!failed.length) this.lastSaved = Date.now();
     this.emit();
-    return { saved, skipped };
+    return { saved, skipped, failed };
   }
 
   private async dirHandle(path: string, create: boolean): Promise<DirHandle | null> {
@@ -369,3 +410,4 @@ class Site {
 }
 
 export const site = new Site();
+if (import.meta.env.DEV) (window as any).wcSite = site;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Component } from 'grapesjs';
-import { site, canUseFolders } from './lib/site';
+import { site, canUseFolders, fileProblem } from './lib/site';
 import { isHtml, slug, relativePath, basename, dirname } from './lib/paths';
 import { newPageHtml } from './lib/templates';
 import { findNav, splitPage } from './lib/page';
@@ -157,6 +157,10 @@ export default function App() {
   // ---------- opening ----------
   function afterOpen(prefer?: string) {
     setWelcome(false);
+    if (site.mode === 'folder' && site.unreadable.length) {
+      const list = site.unreadable;
+      void alertDialog('Some files could not be opened', `WebCraft couldn’t read ${list.length} file${list.length === 1 ? '' : 's'}: ${list.slice(0, 6).join(', ')}${list.length > 6 ? '…' : ''}. Another program may have ${list.length === 1 ? 'it' : 'them'} open, or OneDrive (or the school network) may still be copying ${list.length === 1 ? 'it' : 'them'}. Close other programs, wait a moment and open the folder again. Nothing in your folder was changed.`);
+    }
     setExtraFiles([]);
     const pages = site.pages();
     const first = prefer && site.has(prefer) ? prefer : pages.includes('index.html') ? 'index.html' : pages[0];
@@ -191,7 +195,13 @@ export default function App() {
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
-    try { await fn(); } catch (e) { await alertDialog('Something went wrong', String((e as Error)?.message || e)); } finally { setBusy(false); }
+    try { await fn(); } catch (e) {
+      const name = (e as any)?.name;
+      const fileError = ['NotReadableError', 'NoModificationAllowedError', 'InvalidStateError', 'NotFoundError', 'NotAllowedError', 'SecurityError', 'QuotaExceededError'].includes(name);
+      await alertDialog('Something went wrong', fileError
+        ? `WebCraft couldn’t finish because ${fileProblem(e)} Your work is still here in WebCraft. Close other programs that use your site’s files, wait a few seconds and try again. To be safe, use ⋯ More > Download .zip to keep a copy.`
+        : String((e as Error)?.message || e));
+    } finally { setBusy(false); }
   }
 
   const startTemplate = (id: string) => run(async () => {
@@ -204,6 +214,7 @@ export default function App() {
   const openFolder = () => run(async () => {
     if (site.isOpen && !(await guardUnsaved())) return;
     if (await site.openFolder()) { setRemembered(site.name); afterOpen(); notify(`Opened the folder “${site.name}”. Save writes straight into it.`); }
+    else notify('No folder opened. Pick the folder that holds your website (for example “My website”), not Desktop, Downloads, Documents or a whole drive. If the browser says it “contains system files”, make a new folder for your site, move your files into it and pick that.');
   });
   const reconnect = () => run(async () => {
     const { recovered } = await site.reconnect();
@@ -229,7 +240,15 @@ export default function App() {
   // ---------- commands ----------
   const save = () => run(async () => {
     ctl.designToCode();
-    const { saved, skipped } = await site.save();
+    const { saved, skipped, failed } = await site.save();
+    if (failed.length) {
+      const why = [...new Set(failed.map(f => f.why))].join(' Or ');
+      const zip = await confirmDialog('Some files were not saved',
+        `${saved ? `Saved ${saved} file${saved === 1 ? '' : 's'}, but ` : ''}WebCraft couldn’t save ${failed.map(f => f.path).join(', ')} because ${why} Your changes are still here. Close other programs that use your site’s files, wait a few seconds and press Save again. If it keeps happening, download a .zip so you have a safe copy (and keep your site folder somewhere OneDrive doesn’t sync).`,
+        'Download .zip', { cancel: 'OK' });
+      if (zip) { download(await site.exportZip(), `${slug(site.name) || 'website'}.zip`); notify('Downloaded a .zip of your whole site.'); }
+      return;
+    }
     notify(site.mode === 'folder'
       ? `Saved ✓ ${saved} file${saved === 1 ? '' : 's'} into “${site.name}”${skipped.length ? `. Not saved: ${skipped.join(', ')}` : ''}`
       : 'Saved in this browser ✓ Use ⋯ More > Download .zip to keep a copy.');
