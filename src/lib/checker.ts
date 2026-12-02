@@ -73,6 +73,23 @@ function rootTips(page: string, doc: Document, problems: Problem[]) {
   });
 }
 
+/** JavaScript that ended up as page text (e.g. the <script> line was lost when code was copied).
+ *  Returns the start of the code, or '' if none. Text in <pre>, <code> and <textarea> is fine. */
+export function jsShownAsText(doc: Document): string {
+  const tests = [/\$\{[^}]+\}/, /\bfunction\s+[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{/, /\bdocument\s*\.\s*(getElementById|querySelector(All)?|createElement|body)\b/,
+    /\b(const|let|var)\s+[A-Za-z_$][\w$]*\s*=/, /\)\s*=>\s*\{?/, /\.addEventListener\s*\(/, /\binnerHTML\s*[+]?=/];
+  const walker = doc.createTreeWalker(doc.body || doc.documentElement, NodeFilter.SHOW_TEXT);
+  let text = '';
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if ((n.parentElement as Element | null)?.closest('script, style, pre, code, textarea, noscript, template')) continue;
+    text += ' ' + (n.textContent || '');
+  }
+  const hits = tests.filter(t => t.test(text)).length;
+  if (hits < 2) return '';
+  const first = tests.map(t => t.exec(text)?.index ?? -1).filter(i => i >= 0).sort((a, b) => a - b)[0];
+  return text.slice(first, first + 40).replace(/\s+/g, ' ').trim() + '…';
+}
+
 export function checkSite(): Problem[] {
   const problems: Problem[] = [];
   const seen = new Set<string>();
@@ -125,6 +142,10 @@ export function checkSite(): Problem[] {
       if (!exists(resolveRef(page, src))) problems.push({ page, kind: 'script', attr: 'src', value: src,
         message: `${page} loads a script that can't be found: "${src}".`, fix: 'Check the file name and folder of your JavaScript file.' + caseHint(resolveRef(page, src) || '') });
     });
+    const codeText = jsShownAsText(doc);
+    if (codeText) problems.push({ page, kind: 'script',
+      message: `Some JavaScript is showing as writing on ${page} (it starts “${codeText}”).`,
+      fix: 'JavaScript only runs inside <script> … </script>. Open Code view and check the <script> line at the start of the code is still there, or paste the code again with “Add code (from AI)”.' });
     doc.querySelectorAll('audio, video').forEach((m) => {
       const what = m.tagName === 'AUDIO' ? 'sound' : 'video';
       const own = m.getAttribute('src');

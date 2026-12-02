@@ -214,7 +214,7 @@ export default function App() {
   const openFolder = () => run(async () => {
     if (site.isOpen && !(await guardUnsaved())) return;
     if (await site.openFolder()) { setRemembered(site.name); afterOpen(); notify(`Opened the folder “${site.name}”. Save writes straight into it.`); }
-    else notify('No folder opened. Pick the folder that holds your website (for example “My website”), not Desktop, Downloads, Documents or a whole drive. If the browser says it “contains system files”, make a new folder for your site, move your files into it and pick that.');
+    else notify('No folder opened. Pick the folder that holds your website (for example “My website”), not OneDrive, Desktop, Downloads, Documents or a whole drive. If the browser says it “contains system files”, make a new folder for your site inside Documents, move your site’s files into it and pick that folder.');
   });
   const reconnect = () => run(async () => {
     const { recovered } = await site.reconnect();

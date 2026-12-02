@@ -78,7 +78,8 @@ function handlerNames(html: string): string[] {
 }
 
 export function wrapJs(js: string, scope: string, html: string): string {
-  const exportsList = handlerNames(html).map(n => `  try { window.${n} = ${n}; } catch (e) { /* not defined */ }`).join('\n');
+  // Buttons the script builds later (html += '<button onclick="nextStep(1)">') need their functions too.
+  const exportsList = handlerNames(html + ' ' + js).map(n => `  try { window.${n} = ${n}; } catch (e) { /* not defined */ }`).join('\n');
   return `/* Code from AI, added with WebCraft. It runs after the page has loaded, and only looks inside its own part of the page (${scope}). */
 (function () {
   function start() {
