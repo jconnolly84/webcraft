@@ -263,3 +263,22 @@ export function allRules(css: string): { selector: string; media: string; style:
   walk(parseRules(css, 0, css.length), '');
   return out;
 }
+
+/** Older WebCraft saved picture resizes made in the zoomed-out Computer view inside
+ *  "@media (max-width: 1280px)", so the new size was lost on wider screens (and the picture
+ *  showed at full size). Move those rules back to normal rules. Returns the css unchanged if there are none. */
+export function liftComputerWidthRules(css: string, width: number): string {
+  const media = normMedia(`(max-width: ${width}px)`);
+  const rules = allRules(css);
+  const lifted = rules.filter(r => normMedia(r.media) === media);
+  if (!lifted.length) return css;
+  const changes: RuleChange[] = [];
+  for (const r of lifted) {
+    const top = rules.find(t => !t.media && normSelector(t.selector) === normSelector(r.selector));
+    changes.push({ selector: r.selector, media: r.media, before: r.style, after: null });
+    changes.push({ selector: r.selector, media: '', before: top ? top.style : null, after: { ...(top ? top.style : {}), ...r.style } });
+  }
+  const out = applyRuleChanges(css, changes);
+  // Remove the @media block if it is now empty.
+  return out.replace(new RegExp(`\\n*@media\\s*\\(\\s*max-width\\s*:\\s*${width}px\\s*\\)\\s*\\{\\s*\\}[ \\t]*\\n?`, 'gi'), '\n');
+}

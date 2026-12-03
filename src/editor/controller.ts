@@ -7,7 +7,7 @@ import blocksBasic from 'grapesjs-blocks-basic';
 import presetWebpage from 'grapesjs-preset-webpage';
 import { site } from '../lib/site';
 import { splitPage, joinPage, readHead, formatBodyHtml, addStylesheetLink, type PageParts } from '../lib/page';
-import { applyRuleChanges, normMedia, normSelector, selectorsIn, simpleRules, type RuleChange, type StyleMap } from '../lib/cssPatch';
+import { applyRuleChanges, liftComputerWidthRules, normMedia, normSelector, selectorsIn, simpleRules, type RuleChange, type StyleMap } from '../lib/cssPatch';
 import { dirname, relativePath, resolveRef, isImage, basename } from '../lib/paths';
 import { registerBlocks, registerMediaTypes } from './blocks';
 import { fontFacesFor } from '../lib/schoolFonts';
@@ -99,7 +99,9 @@ class EditorController {
           { id: 'tablet', name: 'Tablet', width: '768px', widthMedia: '768px' },
           { id: 'mobile', name: 'Phone', width: '375px', widthMedia: '480px' },
           // Computer view at computer width, zoomed out to fit (see fitComputer). Not a button.
-          { id: 'desktop-wide', name: 'Computer', width: `${COMPUTER_WIDTH}px` },
+          // widthMedia '': it is still the Computer view, so resizing a picture here must not save the
+          // size inside @media (max-width: 1280px) (GrapesJS uses the width when this is left out).
+          { id: 'desktop-wide', name: 'Computer', width: `${COMPUTER_WIDTH}px`, widthMedia: '' },
         ],
       },
       // frameStyle '': GrapesJS's own frame styles (white body background, thin scrollbars) would
@@ -344,6 +346,12 @@ class EditorController {
     this.parts = splitPage(html);
     const head = readHead(path, html);
     this.cssPath = head.stylesheets.find(p => site.has(p)) ?? null;
+    if (this.cssPath) {
+      // Repair picture sizes that older WebCraft saved for screens up to 1280px only.
+      const css = site.readText(this.cssPath) || '';
+      const fixed = liftComputerWidthRules(css, COMPUTER_WIDTH);
+      if (fixed !== css) { site.write(this.cssPath, fixed); this.onNotice?.('WebCraft fixed picture sizes that weren’t saving properly.'); }
+    }
     if (!editor || !editor.Canvas.getDocument()) { this.emit(); return; }
     this.syncing++;
     try {
