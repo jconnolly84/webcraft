@@ -324,6 +324,22 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
     force(n => n + 1);
   };
   const isPicture = (cmp.get('tagName') || '').toLowerCase() === 'img';
+  // Boxes that hold other parts can put them side by side (flexbox), e.g. a logo next to a heading.
+  const isBox = /^(div|section|header|footer|main|article|aside|nav|figure|form)$/.test((cmp.get('tagName') || 'div').toLowerCase())
+    && cmp !== wrapper && cmp.components().length > 1;
+  const shown = isBox ? cmp.getEl()?.ownerDocument.defaultView?.getComputedStyle(cmp.getEl()!) : undefined;
+  const sideBySide = !!shown && /flex$/.test(shown.display) && !/^column/.test(shown.flexDirection);
+  const lineUp = shown && sideBySide ? (shown.alignItems === 'center' ? 'center' : shown.alignItems === 'flex-end' || shown.alignItems === 'end' ? 'flex-end' : shown.alignItems === 'flex-start' || shown.alignItems === 'start' ? 'flex-start' : '') : '';
+  const setArrange = (side: boolean) => {
+    if (side === sideBySide) return;
+    if (side) setMany({ display: 'flex', 'flex-direction': '', 'flex-wrap': 'wrap', 'align-items': style['align-items'] || 'center', gap: style.gap || '16px' });
+    else setMany({ display: style.display === 'flex' ? '' : 'block', 'flex-wrap': '', 'align-items': '', gap: '' });
+    // A rule elsewhere (e.g. a class) may still make it side by side.
+    window.setTimeout(() => {
+      const el = cmp.getEl();
+      if (!side && el && /flex$/.test(getComputedStyle(el).display) && target) setMany({ display: 'block' });
+    }, 50);
+  };
   const position = pictureAlign(style);
   const setPosition = (where: PicAlign, wrap: boolean) => {
     if (where === position.where && wrap === position.wrap) where = '';
@@ -448,6 +464,25 @@ function SimpleStyle({ cmp, onChangePicture, onChangeMedia }: { cmp: Component |
         )}
         {isPicture && (position.where === 'left' || position.where === 'right') && (
           <label className="check" title="Let the text next to the picture flow around it"><input type="checkbox" checked={position.wrap} onChange={e => setPosition(position.where, e.target.checked)} /> Text flows around it</label>
+        )}
+        {isBox && (
+          <div className="field" title="Put the parts inside this box one under another, or side by side (e.g. a logo next to a heading)">
+            <span>Parts inside</span>
+            <div className="seg">
+              <button type="button" aria-pressed={!sideBySide} onClick={() => setArrange(false)}>One under another</button>
+              <button type="button" aria-pressed={sideBySide} onClick={() => setArrange(true)}>Side by side</button>
+            </div>
+          </div>
+        )}
+        {isBox && sideBySide && (
+          <div className="field" title="Line up the parts at the top, in the middle or at the bottom">
+            <span>Line up inside</span>
+            <div className="seg">
+              {[['flex-start', 'Top'], ['center', 'Middle'], ['flex-end', 'Bottom']].map(([v, l]) => (
+                <button key={v} type="button" aria-pressed={lineUp === v} onClick={() => set('align-items', v)}>{l}</button>
+              ))}
+            </div>
+          </div>
         )}
         <Choice label="Width" title="How wide this part is" value={style.width || ''} options={WIDTHS} onChange={v => set('width', v)} />
         <Choice label="Space inside (padding)" title="Space between the edge and the content" value={style.padding || ''} options={SPACING} onChange={v => set('padding', v)} />

@@ -16,7 +16,15 @@ function cssFor(...selectors: string[]): string {
     .join('\n');
 }
 
-export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-two', 'wc-three', 'wc-card', 'wc-audio', 'wc-video-file', 'wc-video', 'wc-map', 'wc-gallery', 'wc-form', 'wc-ai', 'wc-divider', 'wc-footer'];
+export const SIMPLE_BLOCKS = ['wc-heading', 'wc-text', 'wc-image', 'wc-button', 'wc-nav', 'wc-logo-title', 'wc-two', 'wc-three', 'wc-card', 'wc-audio', 'wc-video-file', 'wc-video', 'wc-map', 'wc-gallery', 'wc-form', 'wc-ai', 'wc-divider', 'wc-footer'];
+
+/** "Logo and title": the logo with the site name and a short line next to it, lined up in the middle.
+ *  The logo's size is on .site-logo alone, so resizing the logo (or Style > Width) changes it. */
+const LOGO_TITLE_HTML = '<div class="logo-title"><img class="site-logo" alt="Logo"><div class="logo-words"><h1>My website</h1><p>A short line about your site</p></div></div>';
+const LOGO_TITLE_CSS = `.logo-title { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 16px; }
+.site-logo { width: 100px; height: auto; }
+.logo-words h1 { margin: 0; }
+.logo-words p { margin: 4px 0 0; }`;
 
 /** CSS added (only if missing) the first time a sound or video player is added. */
 const MEDIA_CSS = `audio { display: block; width: 100%; max-width: 480px; }
@@ -58,6 +66,8 @@ export function registerBlocks(editor: Editor) {
   add('wc-image', 'Image', '<rect x="6" y="9" width="36" height="30" rx="3"/><circle cx="17" cy="19" r="4"/><path d="M6 34l11-10 9 8 6-5 10 9"/>', { type: 'image', style: {}, attributes: { alt: '' } });
   add('wc-button', 'Button / link', '<rect x="5" y="15" width="38" height="18" rx="9"/><path d="M17 24h14"/>', '<a class="btn" href="#">Click me</a>', cssFor('.btn'));
   add('wc-nav', 'Navigation bar', '<rect x="5" y="14" width="38" height="20" rx="3"/><path d="M11 24h6M21 24h6M31 24h6"/>', navBlockHtml([]), cssFor('.site-nav'));
+  add('wc-logo-title', 'Logo and title', '<circle cx="13" cy="24" r="8"/><path d="M26 19h16M26 28h11"/>', LOGO_TITLE_HTML, LOGO_TITLE_CSS,
+    { title: 'Drag “Logo and title” onto your page: your logo with your site name next to it, lined up in the middle' });
   add('wc-two', 'Two columns', '<rect x="5" y="10" width="17" height="28" rx="2"/><rect x="26" y="10" width="17" height="28" rx="2"/>',
     '<div class="row"><div class="col"><p>Left column</p></div><div class="col"><p>Right column</p></div></div>', cssFor('.row', '.col'));
   add('wc-three', 'Three columns', '<rect x="4" y="10" width="11" height="28" rx="2"/><rect x="18.5" y="10" width="11" height="28" rx="2"/><rect x="33" y="10" width="11" height="28" rx="2"/>',

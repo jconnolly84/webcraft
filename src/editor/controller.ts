@@ -585,7 +585,7 @@ ${r.css}`);
     if (block?.get?.('wcRuntime')) this.ensureRuntime();
     if (cmp && (cmp.get('type') === 'wc-audio' || cmp.get('type') === 'wc-video-file')) {
       if (this.onPickMedia) this.onPickMedia(cmp, true);
-    } else if (cmp && block?.get?.('id') === 'wc-gallery') {
+    } else if (cmp && (block?.get?.('id') === 'wc-gallery' || block?.get?.('id') === 'wc-logo-title')) {
       const img = cmp.find('img')[0];
       if (img && this.onPickImage) this.onPickImage(img, true);
     } else if (cmp && block?.get?.('id') === 'wc-ai') {
