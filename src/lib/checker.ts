@@ -33,6 +33,7 @@ function caseHint(path: string): string {
 
 const MB = 1024 * 1024;
 export const BIG_MEDIA = 50 * MB;
+export const BIG_PICTURE = 1 * MB;
 
 function sizeOf(path: string): number {
   const d = site.read(path);
@@ -112,6 +113,16 @@ export function checkSite(): Problem[] {
       else if (!exists(resolveRef(page, src))) problems.push({ page, kind: 'image', attr: 'src', value: src, index,
         message: `This image can't be found: "${src}" on ${page}.`,
         fix: 'Is it in your images folder? Check the file name and folder.' + caseHint(resolveRef(page, src) || '') });
+      else {
+        const path = resolveRef(page, src) || '';
+        const size = sizeOf(path);
+        if (size > BIG_PICTURE && !seen.has(path)) {
+          seen.add(path);
+          problems.push({ page, kind: 'image', attr: 'src', value: src, index,
+            message: `${path} is a very big picture (${(size / MB).toFixed(1)} MB). Big pictures make your page slow to load.`,
+            fix: /\.(png|jpe?g|webp)$/i.test(path) ? 'Click the picture, open Style and click “Trim the empty edges and make it smaller”.' : 'Make it smaller in a picture editor (about 1200 pixels across is plenty), then use Change picture.' });
+        }
+      }
     });
 
     doc.querySelectorAll('a[href]').forEach((a) => {

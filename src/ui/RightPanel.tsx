@@ -11,6 +11,7 @@ import { addOwnFont, familyFromFile, linkedGoogleFamilies, siteFontFamilies } fr
 import { promptDialog } from './dialogs';
 import { FontPicker } from './FontPicker';
 import { findPlace, mapUrls, type MapZoom } from '../lib/map';
+import { canTrim, sizeText, trimPicture } from '../lib/trimPicture';
 
 export type RightTab = 'add' | 'style' | 'allstyles' | 'settings' | 'layers';
 
@@ -177,6 +178,7 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
   const [alt, setAlt] = useState<string>(attrs.alt || '');
   const [href, setHref] = useState<string>(attrs.href || '');
   const [yt, setYt] = useState('');
+  const [trimming, setTrimming] = useState(false);
   useEffect(() => { setAlt(cmp.getAttributes().alt || ''); setHref(cmp.getAttributes().href || ''); }, [cmp]);
 
   const mapBox = boxWith(cmp, 'map-wrap');
@@ -200,6 +202,29 @@ function ElementSettings({ cmp, onChangePicture, onChangeMedia }: { cmp: Compone
           <input value={alt} placeholder="e.g. A red bike leaning on a wall" onChange={e => { setAlt(e.target.value); cmp.addAttributes({ alt: e.target.value }); ctl.designToCode(); }} />
         </label>
         {!alt.trim() && <p className="warn">Add alt text: it is needed for accessibility.</p>}
+        {(() => {
+          const src = String(cmp.getAttributes().src || cmp.get('src') || '');
+          const path = src && ctl.pagePath ? resolveRef(ctl.pagePath, src) : '';
+          if (!path || !canTrim(path) || !site.has(path)) return null;
+          const trim = async () => {
+            setTrimming(true);
+            try {
+              const r = await trimPicture(path);
+              if (!r.path) { say('This picture has no empty edges to trim, and it is already a good size.'); return; }
+              ctl.setImage(cmp, r.path, cmp.getAttributes().alt || '');
+              await site.flush();
+              say(`Trimmed: ${r.before.w} × ${r.before.h} → ${r.after.w} × ${r.after.h} pixels (${sizeText(r.before.bytes)} → ${sizeText(r.after.bytes)}). Saved as ${r.path}; the original is still in your site. You may want to resize it on the page now.`);
+            } catch (e) {
+              say(`Could not trim the picture: ${(e as Error).message}`);
+            } finally { setTrimming(false); }
+          };
+          return (
+            <button type="button" className="btn-plain wide" disabled={trimming} onClick={() => void trim()}
+              title="Cut off the empty space around the picture (e.g. round a logo) and make the file a sensible size for a web page. Saves a new copy; the original is kept.">
+              {trimming ? 'Trimming…' : 'Trim the empty edges and make it smaller'}
+            </button>
+          );
+        })()}
       </Section>
       {gallery && <GallerySettings box={gallery} onChangePicture={onChangePicture} />}
       </>
